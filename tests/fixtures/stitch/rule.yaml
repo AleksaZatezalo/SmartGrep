@@ -1,0 +1,30 @@
+rules:
+  - id: fixture-cmd-injection
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: Untrusted request data reaches a shell command
+    metadata:
+      category: security
+      confidence: HIGH
+      cwe: "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+    pattern-sources:
+      - pattern: request.args.get(...)
+    pattern-sinks:
+      - pattern: os.system(...)
+      - pattern: subprocess.run($CMD, ..., shell=True, ...)
+    pattern-sanitizers:
+      - pattern: $X.isalnum()
+
+  - id: fixture-shell-true
+    languages: [python]
+    severity: WARNING
+    message: subprocess call with shell=True and a command that is not a literal
+    metadata:
+      category: security
+      confidence: MEDIUM
+      subcategory: [audit]
+      cwe: "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+    patterns:
+      - pattern: subprocess.run($CMD, ..., shell=True, ...)
+      - pattern-not: subprocess.run("...", ..., shell=True, ...)

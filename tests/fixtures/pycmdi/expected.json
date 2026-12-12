@@ -1,0 +1,8 @@
+{
+  "note": "Ground truth by function name (never as comments in the sources: they would leak into LLM prompts). A function is listed under the vulnerability that its flagged sink lives in.",
+  "app.py": {"real": ["direct", "run"], "safe": ["sanitized", "constant"]},
+  "prop.py": {"real": ["joined"], "safe": ["static_only"]},
+  "srccall.py": {"real": ["handler"], "safe": []},
+  "injection.py": {"real": ["admin_lookup"], "safe": []},
+  "xfile": {"known_miss": "views.handler -> helpers.run_ping crosses files; opengrep OSS taint is intra-file only"}
+}

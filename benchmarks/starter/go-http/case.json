@@ -1,0 +1,58 @@
+{
+  "id": "go-http",
+  "language": "go",
+  "description": "A net/http service: SQL injection and an open redirect, each next to a variant that is safe.",
+  "root": "code",
+  "scope": {
+    "cwe": [
+      "CWE-89",
+      "CWE-601"
+    ]
+  },
+  "vulnerabilities": [
+    {
+      "id": "sqli-user",
+      "cwe": "CWE-89",
+      "description": "the name is concatenated into the query",
+      "match": [
+        {
+          "source": "main.go:15",
+          "sink": "main.go:16"
+        }
+      ]
+    },
+    {
+      "id": "redirect-login",
+      "cwe": "CWE-601",
+      "description": "the next parameter is the redirect target",
+      "match": [
+        {
+          "source": "main.go:51",
+          "sink": "main.go:52"
+        }
+      ]
+    }
+  ],
+  "decoys": [
+    {
+      "id": "sqli-order",
+      "why": "the id goes through strconv.Atoi and only the integer is formatted in",
+      "match": [
+        {
+          "site": "pattern",
+          "sink": "main.go:36"
+        }
+      ]
+    },
+    {
+      "id": "redirect-logout",
+      "why": "the target must be one of three exact local paths, otherwise it is replaced by /",
+      "match": [
+        {
+          "source": "main.go:56",
+          "sink": "main.go:60"
+        }
+      ]
+    }
+  ]
+}

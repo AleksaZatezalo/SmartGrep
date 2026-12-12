@@ -1,0 +1,43 @@
+rules:
+  - id: guards-cmd-injection
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: Request data reaches a command
+    metadata:
+      category: security
+      confidence: HIGH
+      cwe: "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+    pattern-sources:
+      - pattern: request.args.get(...)
+    pattern-sinks:
+      - pattern: os.system(...)
+      - pattern: subprocess.run(...)
+
+  - id: guards-path-traversal
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: Request data reaches a file path
+    metadata:
+      category: security
+      confidence: HIGH
+      cwe: "CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"
+    pattern-sources:
+      - pattern: request.args.get(...)
+    pattern-sinks:
+      - pattern: open(...)
+
+  - id: guards-sql-injection
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: Request data reaches an SQL statement
+    metadata:
+      category: security
+      confidence: HIGH
+      cwe: "CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"
+    pattern-sources:
+      - pattern: request.args.get(...)
+    pattern-sinks:
+      - pattern: $CUR.execute(...)

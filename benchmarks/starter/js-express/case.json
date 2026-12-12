@@ -1,0 +1,90 @@
+{
+  "id": "js-express",
+  "language": "javascript",
+  "description": "An Express app with SQL injection, path traversal and command injection (the last through a helper in another file), each next to a variant that is safe.",
+  "root": "code",
+  "scope": {
+    "cwe": [
+      "CWE-78",
+      "CWE-89",
+      "CWE-22"
+    ]
+  },
+  "vulnerabilities": [
+    {
+      "id": "sqli-orders",
+      "cwe": "CWE-89",
+      "description": "the customer name is concatenated into the query",
+      "match": [
+        {
+          "source": "server.js:13",
+          "sink": "server.js:14"
+        }
+      ]
+    },
+    {
+      "id": "traversal-report",
+      "cwe": "CWE-22",
+      "description": "the file name from the query is joined onto the reports directory",
+      "match": [
+        {
+          "site": "path",
+          "sink": "server.js:30"
+        }
+      ]
+    },
+    {
+      "id": "cmdi-ping",
+      "cwe": "CWE-78",
+      "description": "the host from the query reaches exec in lib/net.js; the helper is the vulnerable function and the route is where the data enters",
+      "match": [
+        {
+          "site": "unstitched",
+          "sink": "lib/net.js:4"
+        },
+        {
+          "site": "stitched",
+          "source": "server.js:41",
+          "sink": "lib/net.js:4"
+        }
+      ]
+    }
+  ],
+  "decoys": [
+    {
+      "id": "sqli-order",
+      "why": "the id is parsed to a number and rejected if it is not one, so only a number is concatenated",
+      "match": [
+        {
+          "source": "server.js:20",
+          "sink": "server.js:24"
+        }
+      ]
+    },
+    {
+      "id": "traversal-regional-report",
+      "why": "only three exact region names pass the Set check, and the file name is built from the checked value",
+      "match": [
+        {
+          "site": "path",
+          "sink": "server.js:38"
+        }
+      ]
+    },
+    {
+      "id": "cmdi-lookup",
+      "why": "runLookup throws unless the host is only letters and digits, before it reaches exec",
+      "match": [
+        {
+          "site": "unstitched",
+          "sink": "lib/net.js:11"
+        },
+        {
+          "site": "stitched",
+          "source": "server.js:45",
+          "sink": "lib/net.js:11"
+        }
+      ]
+    }
+  ]
+}

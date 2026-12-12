@@ -1,0 +1,58 @@
+{
+  "id": "java-servlet",
+  "language": "java",
+  "description": "Two servlets: SQL injection and path traversal, each next to a variant that is safe.",
+  "root": "code",
+  "scope": {
+    "cwe": [
+      "CWE-89",
+      "CWE-22"
+    ]
+  },
+  "vulnerabilities": [
+    {
+      "id": "sqli-by-name",
+      "cwe": "CWE-89",
+      "description": "the name parameter is concatenated into the query",
+      "match": [
+        {
+          "source": "src/main/java/shop/AccountServlet.java:37",
+          "sink": "src/main/java/shop/AccountServlet.java:38-39"
+        }
+      ]
+    },
+    {
+      "id": "traversal-export",
+      "cwe": "CWE-22",
+      "description": "the file parameter becomes a path under the export directory",
+      "match": [
+        {
+          "source": "src/main/java/shop/ExportServlet.java:18",
+          "sink": "src/main/java/shop/ExportServlet.java:19-20"
+        }
+      ]
+    }
+  ],
+  "decoys": [
+    {
+      "id": "sqli-by-id",
+      "why": "the id is parsed to an int before it is concatenated",
+      "match": [
+        {
+          "site": "pattern",
+          "sink": "src/main/java/shop/AccountServlet.java:48"
+        }
+      ]
+    },
+    {
+      "id": "traversal-export-format",
+      "why": "the format must be one of three exact strings before it is used in the file name",
+      "match": [
+        {
+          "source": "src/main/java/shop/ExportServlet.java:27",
+          "sink": "src/main/java/shop/ExportServlet.java:32-33"
+        }
+      ]
+    }
+  ]
+}

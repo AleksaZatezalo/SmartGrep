@@ -1,0 +1,52 @@
+{
+  "id": "py-stitch",
+  "language": "python",
+  "description": "The unit-test fixture for cross-file stitching: handlers in one file call a helper in another. One join is real, one calls a helper that validates, one resolves to a different function with the same name.",
+  "root": "../../../tests/fixtures/stitch",
+  "rules": [
+    "../../../tests/fixtures/stitch/rule.yaml"
+  ],
+  "vulnerabilities": [
+    {
+      "id": "ping",
+      "cwe": "CWE-78",
+      "description": "handler_real passes the host to run_ping, which runs it in a shell",
+      "match": [
+        {
+          "source": "views.py:7",
+          "sink": "helpers.py:6"
+        },
+        {
+          "site": "pattern",
+          "sink": "helpers.py:6"
+        }
+      ]
+    }
+  ],
+  "decoys": [
+    {
+      "id": "ping-validated",
+      "why": "run_ping_safe rejects non-alphanumeric input before the shell call",
+      "match": [
+        {
+          "source": "views.py:12",
+          "sink": "helpers.py:12"
+        },
+        {
+          "site": "pattern",
+          "sink": "helpers.py:12"
+        }
+      ]
+    },
+    {
+      "id": "ping-other-function",
+      "why": "views_collision imports run_ping from other.py, which only builds a label; a join by name pairs it with helpers.run_ping",
+      "match": [
+        {
+          "source": "views_collision.py:7",
+          "sink": "helpers.py:6"
+        }
+      ]
+    }
+  ]
+}

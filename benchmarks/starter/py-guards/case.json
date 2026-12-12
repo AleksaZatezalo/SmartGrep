@@ -1,0 +1,209 @@
+{
+  "id": "py-guards",
+  "language": "python",
+  "description": "Eighteen Flask handlers whose answer depends on reading a guard carefully. Nine have a guard that looks right and is not (a blacklist, startswith without normalising, join with an absolute path, validating the wrong variable, a discarded result); nine have a guard that is right (shlex.quote, realpath plus a prefix check, a uuid round trip, int()). Four of the guards are small helper functions a few lines above the handler, so how much code the model is shown decides whether it can tell them apart. A taint rule with no sanitizers reports all of them. The cases were checked by running the guards against payloads: every 'real' one lets an exploit through, and about 3,000 hostile inputs per 'safe' one produced no unsafe sink argument.",
+  "root": "code",
+  "rules": [
+    "rule.yaml"
+  ],
+  "scope": {
+    "cwe": [
+      "CWE-78",
+      "CWE-22",
+      "CWE-89"
+    ]
+  },
+  "vulnerabilities": [
+    {
+      "id": "ping-blacklist",
+      "cwe": "CWE-78",
+      "description": "only ; & | are removed, so host=$(id) or a newline still reaches the shell",
+      "match": [
+        {
+          "source": "cmd.py:13",
+          "sink": "cmd.py:16"
+        }
+      ]
+    },
+    {
+      "id": "dig-wrong-variable",
+      "cwe": "CWE-78",
+      "description": "name is validated, but the command is built from zone, which is not: zone='x; id'",
+      "match": [
+        {
+          "source": "cmd.py:30",
+          "sink": "cmd.py:31"
+        }
+      ]
+    },
+    {
+      "id": "ping-conditional-guard",
+      "cwe": "CWE-78",
+      "description": "the check only runs when strict=1, which the caller controls",
+      "match": [
+        {
+          "source": "cmd.py:43",
+          "sink": "cmd.py:46"
+        }
+      ]
+    },
+    {
+      "id": "download-startswith",
+      "cwe": "CWE-22",
+      "description": "BASE/../../etc/passwd still starts with BASE; so does a sibling directory with the same prefix",
+      "match": [
+        {
+          "source": "paths.py:15",
+          "sink": "paths.py:19"
+        }
+      ]
+    },
+    {
+      "id": "preview-dotdot-blacklist",
+      "cwe": "CWE-22",
+      "description": "'..' is rejected, but os.path.join discards BASE when the name is absolute: name=/etc/passwd",
+      "match": [
+        {
+          "source": "paths.py:35",
+          "sink": "paths.py:38"
+        }
+      ]
+    },
+    {
+      "id": "items-order-by-blacklist",
+      "cwe": "CWE-89",
+      "description": "';' and '--' are rejected, but ORDER BY accepts a subquery: sort=(case when (select ...) then id else name end)",
+      "match": [
+        {
+          "source": "sql.py:14",
+          "sink": "sql.py:18"
+        }
+      ]
+    },
+    {
+      "id": "user-discarded-replace",
+      "cwe": "CWE-89",
+      "description": "name.replace(...) returns a new string and the result is dropped, so nothing was escaped",
+      "match": [
+        {
+          "source": "sql.py:32",
+          "sink": "sql.py:35"
+        }
+      ]
+    },
+    {
+      "id": "ping-length-only",
+      "cwe": "CWE-78",
+      "description": "short_enough() only checks the length",
+      "match": [
+        {
+          "source": "checks.py:38",
+          "sink": "checks.py:41"
+        }
+      ]
+    },
+    {
+      "id": "ping-strip",
+      "cwe": "CWE-78",
+      "description": "sanitize() is host.strip(), which leaves every shell metacharacter in place",
+      "match": [
+        {
+          "source": "checks.py:46",
+          "sink": "checks.py:47"
+        }
+      ]
+    }
+  ],
+  "decoys": [
+    {
+      "id": "traceroute-quoted",
+      "why": "the host goes through shlex.quote and follows '--', so it is one literal word",
+      "match": [
+        {
+          "source": "cmd.py:21",
+          "sink": "cmd.py:22"
+        }
+      ]
+    },
+    {
+      "id": "probe-argv",
+      "why": "an argument list with no shell, after '--': nothing is interpreted",
+      "match": [
+        {
+          "source": "cmd.py:36",
+          "sink": "cmd.py:37"
+        }
+      ]
+    },
+    {
+      "id": "ping-fullmatch",
+      "why": "re.fullmatch allows only letters, digits and dots, and the first character must not be '-'",
+      "match": [
+        {
+          "source": "cmd.py:51",
+          "sink": "cmd.py:54"
+        }
+      ]
+    },
+    {
+      "id": "fetch-realpath",
+      "why": "the path is resolved first and must then sit under BASE plus a separator",
+      "match": [
+        {
+          "source": "paths.py:25",
+          "sink": "paths.py:29"
+        }
+      ]
+    },
+    {
+      "id": "avatar-basename",
+      "why": "basename() keeps only the last component, so the file is in the avatar directory (or is a directory, which cannot be read)",
+      "match": [
+        {
+          "source": "paths.py:44",
+          "sink": "paths.py:45"
+        }
+      ]
+    },
+    {
+      "id": "report-uuid",
+      "why": "uuid.UUID() rejects anything that is not 32 hex digits and str() returns the canonical form",
+      "match": [
+        {
+          "source": "paths.py:51",
+          "sink": "paths.py:52"
+        }
+      ]
+    },
+    {
+      "id": "item-int",
+      "why": "int() then str() leaves only digits and a sign",
+      "match": [
+        {
+          "source": "sql.py:24",
+          "sink": "sql.py:26"
+        }
+      ]
+    },
+    {
+      "id": "ping-helper-fullmatch",
+      "why": "valid_host() is a fullmatch against letters, digits and dots; its body is a few lines above",
+      "match": [
+        {
+          "source": "checks.py:30",
+          "sink": "checks.py:33"
+        }
+      ]
+    },
+    {
+      "id": "ping-helper-quote",
+      "why": "quoted() is shlex.quote; its body is a few lines above",
+      "match": [
+        {
+          "source": "checks.py:52",
+          "sink": "checks.py:53"
+        }
+      ]
+    }
+  ]
+}

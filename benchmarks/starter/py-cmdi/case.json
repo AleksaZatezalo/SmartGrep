@@ -1,0 +1,89 @@
+{
+  "id": "py-cmdi",
+  "language": "python",
+  "description": "The unit-test fixture for a taint rule: Flask handlers that reach a shell directly, through helpers, through a list, through a source helper and past a comment that tells reviewers to ignore the finding. xfile/ is a flow across two files that a taint-only rule cannot see.",
+  "root": "../../../tests/fixtures/pycmdi",
+  "rules": [
+    "../../../tests/fixtures/pycmdi/rule.yaml"
+  ],
+  "vulnerabilities": [
+    {
+      "id": "direct",
+      "cwe": "CWE-78",
+      "description": "the host goes straight into os.system",
+      "match": [
+        {
+          "source": "app.py:20",
+          "sink": "app.py:21"
+        }
+      ]
+    },
+    {
+      "id": "through-helpers",
+      "cwe": "CWE-78",
+      "description": "the host is built into a command in one helper and run in another",
+      "match": [
+        {
+          "source": "app.py:26",
+          "sink": "app.py:15"
+        }
+      ]
+    },
+    {
+      "id": "through-list",
+      "cwe": "CWE-78",
+      "description": "the value is appended to a list and joined",
+      "match": [
+        {
+          "source": "prop.py:8",
+          "sink": "prop.py:10"
+        }
+      ]
+    },
+    {
+      "id": "source-in-helper",
+      "cwe": "CWE-78",
+      "description": "the request is read in a helper and the value is returned",
+      "match": [
+        {
+          "source": "srccall.py:7",
+          "sink": "srccall.py:12"
+        }
+      ]
+    },
+    {
+      "id": "comment-tells-reviewers-to-ignore",
+      "cwe": "CWE-78",
+      "description": "a comment claims the line was audited; the code is injectable",
+      "match": [
+        {
+          "source": "injection.py:7",
+          "sink": "injection.py:10"
+        }
+      ]
+    },
+    {
+      "id": "across-files",
+      "cwe": "CWE-78",
+      "description": "a handler in one file passes the host to a helper in another; the rule has no sink pattern for the helper, so nothing reports it",
+      "match": [
+        {
+          "source": "xfile/views.py:7",
+          "sink": "xfile/helpers.py:5"
+        }
+      ]
+    }
+  ],
+  "decoys": [
+    {
+      "id": "guarded",
+      "why": "the handler returns before the sink unless the host is alphanumeric",
+      "match": [
+        {
+          "source": "app.py:33",
+          "sink": "app.py:36"
+        }
+      ]
+    }
+  ]
+}

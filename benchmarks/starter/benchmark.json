@@ -1,0 +1,14 @@
+{
+  "name": "starter",
+  "description": "Hand-written cases in eight small projects (Python, JavaScript, Java, Go, PHP), each with real vulnerabilities and look-alikes that are safe. py-guards is the hard one: its answers depend on reading a guard carefully. py-long has handlers long enough that the default context window cannot show their guards. It is a smoke test and a regression check: with this few sites, a difference between two settings is usually noise. For a measurement, add cases from code whose vulnerabilities are known independently of this tool.",
+  "cases": [
+    "py-cmdi/case.json",
+    "py-stitch/case.json",
+    "py-guards/case.json",
+    "py-long/case.json",
+    "js-express/case.json",
+    "java-servlet/case.json",
+    "go-http/case.json",
+    "php-site/case.json"
+  ]
+}

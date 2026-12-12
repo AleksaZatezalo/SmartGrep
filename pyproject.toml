@@ -1,0 +1,35 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "smartgrep"
+version = "0.1.0"
+description = "Run opengrep, then triage its findings with an LLM (IRIS-style contextual analysis)."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "anthropic>=2.20",
+    "pyyaml>=6.0.4",
+]
+
+[project.scripts]
+smartgrep = "smartgrep.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "jsonschema>=4",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/smartgrep"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "opengrep: needs the opengrep binary on PATH",
+    "pack: needs opengrep and the pinned opengrep-rules checkout in $SMARTGREP_STATE_DIR (default ./.smartgrep); run `smartgrep rules sync`",
+    "live: calls the real Anthropic API (needs ANTHROPIC_API_KEY and SMARTGREP_LIVE=1)",
+]

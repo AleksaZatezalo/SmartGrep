@@ -1,0 +1,454 @@
+{
+ "version": "1.26.0",
+ "results": [
+  {
+   "check_id": "smartgrep-bridge.e48cc56bb0",
+   "path": "views.py",
+   "start": {
+    "line": 8,
+    "col": 29,
+    "offset": 128
+   },
+   "end": {
+    "line": 8,
+    "col": 33,
+    "offset": 132
+   },
+   "extra": {
+    "metavars": {
+     "$SGOBJ": {
+      "start": {
+       "line": 8,
+       "col": 12,
+       "offset": 111
+      },
+      "end": {
+       "line": 8,
+       "col": 19,
+       "offset": 118
+      },
+      "abstract_content": "helpers"
+     },
+     "$SGF": {
+      "start": {
+       "line": 8,
+       "col": 20,
+       "offset": 119
+      },
+      "end": {
+       "line": 8,
+       "col": 28,
+       "offset": 127
+      },
+      "abstract_content": "run_ping"
+     },
+     "$SGARG": {
+      "start": {
+       "line": 8,
+       "col": 29,
+       "offset": 128
+      },
+      "end": {
+       "line": 8,
+       "col": 33,
+       "offset": 132
+      },
+      "abstract_content": "host",
+      "propagated_value": {
+       "svalue_start": {
+        "line": 7,
+        "col": 12,
+        "offset": 75
+       },
+       "svalue_end": {
+        "line": 7,
+        "col": 36,
+        "offset": 99
+       },
+       "svalue_abstract_content": "request.args.get(\"host\")"
+      }
+     }
+    },
+    "message": "SmartGrep bridge: a tainted value is passed to a function that contains a sink of this class",
+    "metadata": {
+     "category": "security",
+     "cwe": "CWE-78: Improper Neutralization of Special Elements used in an OS Command",
+     "smartgrep_origin": "fixture-cmd-injection"
+    },
+    "severity": "ERROR",
+    "fingerprint": "1e432396a1ec108ae1465e245861d412f7cc6f7016e8904c0605f71aa82e58c2c431754a8fe0d62caf00daf8a1d9bf20b54a231a70e2782d09fc37f81cadfd64_0",
+    "lines": "    return helpers.run_ping(host)",
+    "is_ignored": false,
+    "validation_state": "NO_VALIDATOR",
+    "dataflow_trace": {
+     "taint_source": [
+      "CliLoc",
+      [
+       {
+        "path": "views.py",
+        "start": {
+         "line": 7,
+         "col": 12,
+         "offset": 75
+        },
+        "end": {
+         "line": 7,
+         "col": 36,
+         "offset": 99
+        }
+       },
+       "request.args.get(\"host\")"
+      ]
+     ],
+     "intermediate_vars": [
+      {
+       "location": {
+        "path": "views.py",
+        "start": {
+         "line": 7,
+         "col": 5,
+         "offset": 68
+        },
+        "end": {
+         "line": 7,
+         "col": 9,
+         "offset": 72
+        }
+       },
+       "content": "host"
+      }
+     ],
+     "taint_sink": [
+      "CliLoc",
+      [
+       {
+        "path": "views.py",
+        "start": {
+         "line": 8,
+         "col": 29,
+         "offset": 128
+        },
+        "end": {
+         "line": 8,
+         "col": 33,
+         "offset": 132
+        }
+       },
+       "host"
+      ]
+     ]
+    },
+    "engine_kind": "OSS",
+    "enclosing_context": [
+     {
+      "kind": "function",
+      "name": "handler_real",
+      "start": {
+       "line": 6,
+       "col": 1,
+       "offset": 44
+      },
+      "end": {
+       "line": 8,
+       "col": 34,
+       "offset": 133
+      }
+     }
+    ]
+   }
+  },
+  {
+   "check_id": "smartgrep-bridge.e48cc56bb0",
+   "path": "views.py",
+   "start": {
+    "line": 13,
+    "col": 34,
+    "offset": 228
+   },
+   "end": {
+    "line": 13,
+    "col": 38,
+    "offset": 232
+   },
+   "extra": {
+    "metavars": {
+     "$SGOBJ": {
+      "start": {
+       "line": 13,
+       "col": 12,
+       "offset": 206
+      },
+      "end": {
+       "line": 13,
+       "col": 19,
+       "offset": 213
+      },
+      "abstract_content": "helpers"
+     },
+     "$SGF": {
+      "start": {
+       "line": 13,
+       "col": 20,
+       "offset": 214
+      },
+      "end": {
+       "line": 13,
+       "col": 33,
+       "offset": 227
+      },
+      "abstract_content": "run_ping_safe"
+     },
+     "$SGARG": {
+      "start": {
+       "line": 13,
+       "col": 34,
+       "offset": 228
+      },
+      "end": {
+       "line": 13,
+       "col": 38,
+       "offset": 232
+      },
+      "abstract_content": "host",
+      "propagated_value": {
+       "svalue_start": {
+        "line": 12,
+        "col": 12,
+        "offset": 170
+       },
+       "svalue_end": {
+        "line": 12,
+        "col": 36,
+        "offset": 194
+       },
+       "svalue_abstract_content": "request.args.get(\"host\")"
+      }
+     }
+    },
+    "message": "SmartGrep bridge: a tainted value is passed to a function that contains a sink of this class",
+    "metadata": {
+     "category": "security",
+     "cwe": "CWE-78: Improper Neutralization of Special Elements used in an OS Command",
+     "smartgrep_origin": "fixture-cmd-injection"
+    },
+    "severity": "ERROR",
+    "fingerprint": "c106b1dfd26c09814ddbf512b7eb20fe7abdc30da5bde053632d2070d860aa4ccc069a895225289a454babdd67f8bf6ac433fa04e348f102e32381499a5c2f4c_0",
+    "lines": "    return helpers.run_ping_safe(host)",
+    "is_ignored": false,
+    "validation_state": "NO_VALIDATOR",
+    "dataflow_trace": {
+     "taint_source": [
+      "CliLoc",
+      [
+       {
+        "path": "views.py",
+        "start": {
+         "line": 12,
+         "col": 12,
+         "offset": 170
+        },
+        "end": {
+         "line": 12,
+         "col": 36,
+         "offset": 194
+        }
+       },
+       "request.args.get(\"host\")"
+      ]
+     ],
+     "intermediate_vars": [
+      {
+       "location": {
+        "path": "views.py",
+        "start": {
+         "line": 12,
+         "col": 5,
+         "offset": 163
+        },
+        "end": {
+         "line": 12,
+         "col": 9,
+         "offset": 167
+        }
+       },
+       "content": "host"
+      }
+     ],
+     "taint_sink": [
+      "CliLoc",
+      [
+       {
+        "path": "views.py",
+        "start": {
+         "line": 13,
+         "col": 34,
+         "offset": 228
+        },
+        "end": {
+         "line": 13,
+         "col": 38,
+         "offset": 232
+        }
+       },
+       "host"
+      ]
+     ]
+    },
+    "engine_kind": "OSS",
+    "enclosing_context": [
+     {
+      "kind": "function",
+      "name": "handler_guarded",
+      "start": {
+       "line": 11,
+       "col": 1,
+       "offset": 136
+      },
+      "end": {
+       "line": 13,
+       "col": 39,
+       "offset": 233
+      }
+     }
+    ]
+   }
+  },
+  {
+   "check_id": "smartgrep-bridge.e48cc56bb0",
+   "path": "views_collision.py",
+   "start": {
+    "line": 7,
+    "col": 21,
+    "offset": 91
+   },
+   "end": {
+    "line": 7,
+    "col": 45,
+    "offset": 115
+   },
+   "extra": {
+    "metavars": {
+     "$SGF": {
+      "start": {
+       "line": 7,
+       "col": 12,
+       "offset": 82
+      },
+      "end": {
+       "line": 7,
+       "col": 20,
+       "offset": 90
+      },
+      "abstract_content": "run_ping"
+     },
+     "$SGOBJ": {
+      "start": {
+       "line": 7,
+       "col": 12,
+       "offset": 82
+      },
+      "end": {
+       "line": 7,
+       "col": 20,
+       "offset": 90
+      },
+      "abstract_content": "run_ping"
+     },
+     "$SGARG": {
+      "start": {
+       "line": 7,
+       "col": 21,
+       "offset": 91
+      },
+      "end": {
+       "line": 7,
+       "col": 45,
+       "offset": 115
+      },
+      "abstract_content": "request.args.get(\"host\")"
+     }
+    },
+    "message": "SmartGrep bridge: a tainted value is passed to a function that contains a sink of this class",
+    "metadata": {
+     "category": "security",
+     "cwe": "CWE-78: Improper Neutralization of Special Elements used in an OS Command",
+     "smartgrep_origin": "fixture-cmd-injection"
+    },
+    "severity": "ERROR",
+    "fingerprint": "90e899d638bc51ea9223f66fd4e1e113ef4724c72cc3e64f30772cd58740c29d26373253f27c903648c8407a367dcd4be535f69f41aad69f0069be50415cab79_0",
+    "lines": "    return run_ping(request.args.get(\"host\"))",
+    "is_ignored": false,
+    "validation_state": "NO_VALIDATOR",
+    "dataflow_trace": {
+     "taint_source": [
+      "CliLoc",
+      [
+       {
+        "path": "views_collision.py",
+        "start": {
+         "line": 7,
+         "col": 21,
+         "offset": 91
+        },
+        "end": {
+         "line": 7,
+         "col": 45,
+         "offset": 115
+        }
+       },
+       "request.args.get(\"host\")"
+      ]
+     ],
+     "intermediate_vars": [],
+     "taint_sink": [
+      "CliLoc",
+      [
+       {
+        "path": "views_collision.py",
+        "start": {
+         "line": 7,
+         "col": 21,
+         "offset": 91
+        },
+        "end": {
+         "line": 7,
+         "col": 45,
+         "offset": 115
+        }
+       },
+       "request.args.get(\"host\")"
+      ]
+     ]
+    },
+    "engine_kind": "OSS",
+    "enclosing_context": [
+     {
+      "kind": "function",
+      "name": "handler",
+      "start": {
+       "line": 6,
+       "col": 1,
+       "offset": 56
+      },
+      "end": {
+       "line": 7,
+       "col": 46,
+       "offset": 116
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "errors": [],
+ "paths": {
+  "scanned": [
+   "helpers.py",
+   "other.py",
+   "views.py",
+   "views_collision.py",
+   "views_const.py"
+  ],
+  "skipped": []
+ }
+}

@@ -1,0 +1,140 @@
+{
+ "version": "1.26.0",
+ "results": [
+  {
+   "check_id": "fixture-shell-true",
+   "path": "helpers.py",
+   "start": {
+    "line": 6,
+    "col": 12,
+    "offset": 132
+   },
+   "end": {
+    "line": 6,
+    "col": 80,
+    "offset": 200
+   },
+   "extra": {
+    "metavars": {
+     "$CMD": {
+      "start": {
+       "line": 6,
+       "col": 27,
+       "offset": 147
+      },
+      "end": {
+       "line": 6,
+       "col": 46,
+       "offset": 166
+      },
+      "abstract_content": "\"ping -c 1 \"+host"
+     }
+    },
+    "message": "subprocess call with shell=True and a command that is not a literal",
+    "metadata": {
+     "category": "security",
+     "confidence": "MEDIUM",
+     "subcategory": [
+      "audit"
+     ],
+     "cwe": "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+    },
+    "severity": "WARNING",
+    "fingerprint": "025d668e2be18d6139ee0e82bbfd4ae8841b5111366a6bcf040d56f328f489aa3577968a3bead4c1c8d232b079f305cfc34850babc758a416ad17df1621e463f_0",
+    "lines": "    return subprocess.run(\"ping -c 1 \" + host, shell=True, capture_output=True)",
+    "is_ignored": false,
+    "validation_state": "NO_VALIDATOR",
+    "engine_kind": "OSS",
+    "enclosing_context": [
+     {
+      "kind": "function",
+      "name": "run_ping",
+      "start": {
+       "line": 5,
+       "col": 1,
+       "offset": 101
+      },
+      "end": {
+       "line": 6,
+       "col": 80,
+       "offset": 200
+      }
+     }
+    ]
+   }
+  },
+  {
+   "check_id": "fixture-shell-true",
+   "path": "helpers.py",
+   "start": {
+    "line": 12,
+    "col": 12,
+    "offset": 307
+   },
+   "end": {
+    "line": 12,
+    "col": 80,
+    "offset": 375
+   },
+   "extra": {
+    "metavars": {
+     "$CMD": {
+      "start": {
+       "line": 12,
+       "col": 27,
+       "offset": 322
+      },
+      "end": {
+       "line": 12,
+       "col": 46,
+       "offset": 341
+      },
+      "abstract_content": "\"ping -c 1 \"+host"
+     }
+    },
+    "message": "subprocess call with shell=True and a command that is not a literal",
+    "metadata": {
+     "category": "security",
+     "confidence": "MEDIUM",
+     "subcategory": [
+      "audit"
+     ],
+     "cwe": "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+    },
+    "severity": "WARNING",
+    "fingerprint": "025d668e2be18d6139ee0e82bbfd4ae8841b5111366a6bcf040d56f328f489aa3577968a3bead4c1c8d232b079f305cfc34850babc758a416ad17df1621e463f_1",
+    "lines": "    return subprocess.run(\"ping -c 1 \" + host, shell=True, capture_output=True)",
+    "is_ignored": false,
+    "validation_state": "NO_VALIDATOR",
+    "engine_kind": "OSS",
+    "enclosing_context": [
+     {
+      "kind": "function",
+      "name": "run_ping_safe",
+      "start": {
+       "line": 9,
+       "col": 1,
+       "offset": 203
+      },
+      "end": {
+       "line": 12,
+       "col": 80,
+       "offset": 375
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "errors": [],
+ "paths": {
+  "scanned": [
+   "helpers.py",
+   "other.py",
+   "views.py",
+   "views_collision.py",
+   "views_const.py"
+  ],
+  "skipped": []
+ }
+}

@@ -1,0 +1,70 @@
+{
+  "id": "php-site",
+  "language": "php",
+  "description": "Plain PHP functions: command injection, file inclusion and reflected XSS, with a safe variant of the first two.",
+  "root": "code",
+  "scope": {
+    "cwe": [
+      "CWE-78",
+      "CWE-98",
+      "CWE-79"
+    ]
+  },
+  "vulnerabilities": [
+    {
+      "id": "cmdi-ping",
+      "cwe": "CWE-78",
+      "description": "the host is concatenated into a shell command",
+      "match": [
+        {
+          "source": "tools.php:4",
+          "sink": "tools.php:5"
+        }
+      ]
+    },
+    {
+      "id": "include-page",
+      "cwe": "CWE-98",
+      "description": "the page parameter is part of an include path",
+      "match": [
+        {
+          "source": "tools.php:18",
+          "sink": "tools.php:19"
+        }
+      ]
+    },
+    {
+      "id": "xss-greet",
+      "cwe": "CWE-79",
+      "description": "the name is echoed without escaping",
+      "match": [
+        {
+          "source": "tools.php:33",
+          "sink": "tools.php:33"
+        }
+      ]
+    }
+  ],
+  "decoys": [
+    {
+      "id": "cmdi-trace",
+      "why": "ctype_alnum rejects anything but letters and digits before the command is built",
+      "match": [
+        {
+          "source": "tools.php:9",
+          "sink": "tools.php:14"
+        }
+      ]
+    },
+    {
+      "id": "include-section",
+      "why": "in_array with strict comparison against three fixed names guards the include",
+      "match": [
+        {
+          "source": "tools.php:24",
+          "sink": "tools.php:29"
+        }
+      ]
+    }
+  ]
+}

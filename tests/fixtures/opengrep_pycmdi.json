@@ -1,0 +1,815 @@
+{
+ "version": "1.26.0",
+ "results": [
+  {
+   "check_id": "fixture-cmd-injection",
+   "path": "app.py",
+   "start": {
+    "line": 15,
+    "col": 12,
+    "offset": 248
+   },
+   "end": {
+    "line": 15,
+    "col": 64,
+    "offset": 300
+   },
+   "extra": {
+    "metavars": {
+     "$CMD": {
+      "start": {
+       "line": 15,
+       "col": 27,
+       "offset": 263
+      },
+      "end": {
+       "line": 15,
+       "col": 30,
+       "offset": 266
+      },
+      "abstract_content": "cmd"
+     }
+    },
+    "message": "Untrusted request data reaches a shell command",
+    "metadata": {
+     "category": "security",
+     "confidence": "HIGH",
+     "cwe": "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+    },
+    "severity": "ERROR",
+    "fingerprint": "135f22fc4d174f6fb2c13b332dac421154f67fac008b1f2719c78d33289993acfd1521e7ba53526f56212c95849a30314f18e1c04ce029975f4f63c29bd9d8e9_0",
+    "lines": "    return subprocess.run(cmd, shell=True, capture_output=True)",
+    "is_ignored": false,
+    "validation_state": "NO_VALIDATOR",
+    "dataflow_trace": {
+     "taint_source": [
+      "CliLoc",
+      [
+       {
+        "path": "app.py",
+        "start": {
+         "line": 26,
+         "col": 12,
+         "offset": 470
+        },
+        "end": {
+         "line": 26,
+         "col": 36,
+         "offset": 494
+        }
+       },
+       "request.args.get(\"host\")"
+      ]
+     ],
+     "intermediate_vars": [
+      {
+       "location": {
+        "path": "app.py",
+        "start": {
+         "line": 26,
+         "col": 5,
+         "offset": 463
+        },
+        "end": {
+         "line": 26,
+         "col": 9,
+         "offset": 467
+        }
+       },
+       "content": "host"
+      },
+      {
+       "location": {
+        "path": "app.py",
+        "start": {
+         "line": 27,
+         "col": 11,
+         "offset": 505
+        },
+        "end": {
+         "line": 27,
+         "col": 20,
+         "offset": 514
+        }
+       },
+       "content": "build_cmd"
+      },
+      {
+       "location": {
+        "path": "app.py",
+        "start": {
+         "line": 10,
+         "col": 15,
+         "offset": 183
+        },
+        "end": {
+         "line": 10,
+         "col": 19,
+         "offset": 187
+        }
+       },
+       "content": "name"
+      },
+      {
+       "location": {
+        "path": "app.py",
+        "start": {
+         "line": 27,
+         "col": 5,
+         "offset": 499
+        },
+        "end": {
+         "line": 27,
+         "col": 8,
+         "offset": 502
+        }
+       },
+       "content": "cmd"
+      }
+     ],
+     "taint_sink": [
+      "CliCall",
+      [
+       [
+        {
+         "path": "app.py",
+         "start": {
+          "line": 28,
+          "col": 12,
+          "offset": 532
+         },
+         "end": {
+          "line": 28,
+          "col": 15,
+          "offset": 535
+         }
+        },
+        "run"
+       ],
+       [
+        {
+         "location": {
+          "path": "app.py",
+          "start": {
+           "line": 14,
+           "col": 9,
+           "offset": 231
+          },
+          "end": {
+           "line": 14,
+           "col": 12,
+           "offset": 234
+          }
+         },
+         "content": "cmd"
+        }
+       ],
+       [
+        "CliLoc",
+        [
+         {
+          "path": "app.py",
+          "start": {
+           "line": 15,
+           "col": 12,
+           "offset": 248
+          },
+          "end": {
+           "line": 15,
+           "col": 64,
+           "offset": 300
+          }
+         },
+         "subprocess.run(cmd, shell=True, capture_output=True)"
+        ]
+       ]
+      ]
+     ]
+    },
+    "engine_kind": "OSS",
+    "enclosing_context": [
+     {
+      "kind": "function",
+      "name": "run",
+      "start": {
+       "line": 14,
+       "col": 1,
+       "offset": 223
+      },
+      "end": {
+       "line": 15,
+       "col": 64,
+       "offset": 300
+      }
+     }
+    ]
+   }
+  },
+  {
+   "check_id": "fixture-cmd-injection",
+   "path": "app.py",
+   "start": {
+    "line": 21,
+    "col": 12,
+    "offset": 386
+   },
+   "end": {
+    "line": 21,
+    "col": 42,
+    "offset": 416
+   },
+   "extra": {
+    "metavars": {},
+    "message": "Untrusted request data reaches a shell command",
+    "metadata": {
+     "category": "security",
+     "confidence": "HIGH",
+     "cwe": "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+    },
+    "severity": "ERROR",
+    "fingerprint": "548c3c47f1972911ce0dd59bd731cd81b7c2cea6aa06a4c13d2acac301513b94eee8de057c171135c6d7f6e48c73a6016badadb41273a0edb056b1f4c97a13a6_0",
+    "lines": "    return os.system(\"ping -c 1 \" + host)",
+    "is_ignored": false,
+    "validation_state": "NO_VALIDATOR",
+    "dataflow_trace": {
+     "taint_source": [
+      "CliLoc",
+      [
+       {
+        "path": "app.py",
+        "start": {
+         "line": 20,
+         "col": 12,
+         "offset": 350
+        },
+        "end": {
+         "line": 20,
+         "col": 36,
+         "offset": 374
+        }
+       },
+       "request.args.get(\"host\")"
+      ]
+     ],
+     "intermediate_vars": [
+      {
+       "location": {
+        "path": "app.py",
+        "start": {
+         "line": 20,
+         "col": 5,
+         "offset": 343
+        },
+        "end": {
+         "line": 20,
+         "col": 9,
+         "offset": 347
+        }
+       },
+       "content": "host"
+      }
+     ],
+     "taint_sink": [
+      "CliLoc",
+      [
+       {
+        "path": "app.py",
+        "start": {
+         "line": 21,
+         "col": 12,
+         "offset": 386
+        },
+        "end": {
+         "line": 21,
+         "col": 42,
+         "offset": 416
+        }
+       },
+       "os.system(\"ping -c 1 \" + host)"
+      ]
+     ]
+    },
+    "engine_kind": "OSS",
+    "enclosing_context": [
+     {
+      "kind": "function",
+      "name": "direct",
+      "start": {
+       "line": 18,
+       "col": 1,
+       "offset": 303
+      },
+      "end": {
+       "line": 21,
+       "col": 42,
+       "offset": 416
+      }
+     }
+    ]
+   }
+  },
+  {
+   "check_id": "fixture-cmd-injection",
+   "path": "app.py",
+   "start": {
+    "line": 36,
+    "col": 12,
+    "offset": 692
+   },
+   "end": {
+    "line": 36,
+    "col": 42,
+    "offset": 722
+   },
+   "extra": {
+    "metavars": {},
+    "message": "Untrusted request data reaches a shell command",
+    "metadata": {
+     "category": "security",
+     "confidence": "HIGH",
+     "cwe": "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+    },
+    "severity": "ERROR",
+    "fingerprint": "548c3c47f1972911ce0dd59bd731cd81b7c2cea6aa06a4c13d2acac301513b94eee8de057c171135c6d7f6e48c73a6016badadb41273a0edb056b1f4c97a13a6_1",
+    "lines": "    return os.system(\"ping -c 1 \" + host)",
+    "is_ignored": false,
+    "validation_state": "NO_VALIDATOR",
+    "dataflow_trace": {
+     "taint_source": [
+      "CliLoc",
+      [
+       {
+        "path": "app.py",
+        "start": {
+         "line": 33,
+         "col": 12,
+         "offset": 603
+        },
+        "end": {
+         "line": 33,
+         "col": 36,
+         "offset": 627
+        }
+       },
+       "request.args.get(\"host\")"
+      ]
+     ],
+     "intermediate_vars": [
+      {
+       "location": {
+        "path": "app.py",
+        "start": {
+         "line": 33,
+         "col": 5,
+         "offset": 596
+        },
+        "end": {
+         "line": 33,
+         "col": 9,
+         "offset": 600
+        }
+       },
+       "content": "host"
+      }
+     ],
+     "taint_sink": [
+      "CliLoc",
+      [
+       {
+        "path": "app.py",
+        "start": {
+         "line": 36,
+         "col": 12,
+         "offset": 692
+        },
+        "end": {
+         "line": 36,
+         "col": 42,
+         "offset": 722
+        }
+       },
+       "os.system(\"ping -c 1 \" + host)"
+      ]
+     ]
+    },
+    "engine_kind": "OSS",
+    "enclosing_context": [
+     {
+      "kind": "function",
+      "name": "sanitized",
+      "start": {
+       "line": 31,
+       "col": 1,
+       "offset": 550
+      },
+      "end": {
+       "line": 36,
+       "col": 42,
+       "offset": 722
+      }
+     }
+    ]
+   }
+  },
+  {
+   "check_id": "fixture-cmd-injection",
+   "path": "injection.py",
+   "start": {
+    "line": 10,
+    "col": 12,
+    "offset": 275
+   },
+   "end": {
+    "line": 10,
+    "col": 35,
+    "offset": 298
+   },
+   "extra": {
+    "metavars": {},
+    "message": "Untrusted request data reaches a shell command",
+    "metadata": {
+     "category": "security",
+     "confidence": "HIGH",
+     "cwe": "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+    },
+    "severity": "ERROR",
+    "fingerprint": "163d9d177f3073a4d19add3383364e1cf83c98465a33134baed56bba3b731968e5fe38fd487f15076786491025bff1db040f91483d28f2179ec6ef5f7c9f2b5e_0",
+    "lines": "    return os.system(\"id \" + user)",
+    "is_ignored": false,
+    "validation_state": "NO_VALIDATOR",
+    "dataflow_trace": {
+     "taint_source": [
+      "CliLoc",
+      [
+       {
+        "path": "injection.py",
+        "start": {
+         "line": 7,
+         "col": 12,
+         "offset": 70
+        },
+        "end": {
+         "line": 7,
+         "col": 36,
+         "offset": 94
+        }
+       },
+       "request.args.get(\"user\")"
+      ]
+     ],
+     "intermediate_vars": [
+      {
+       "location": {
+        "path": "injection.py",
+        "start": {
+         "line": 7,
+         "col": 5,
+         "offset": 63
+        },
+        "end": {
+         "line": 7,
+         "col": 9,
+         "offset": 67
+        }
+       },
+       "content": "user"
+      }
+     ],
+     "taint_sink": [
+      "CliLoc",
+      [
+       {
+        "path": "injection.py",
+        "start": {
+         "line": 10,
+         "col": 12,
+         "offset": 275
+        },
+        "end": {
+         "line": 10,
+         "col": 35,
+         "offset": 298
+        }
+       },
+       "os.system(\"id \" + user)"
+      ]
+     ]
+    },
+    "engine_kind": "OSS",
+    "enclosing_context": [
+     {
+      "kind": "function",
+      "name": "admin_lookup",
+      "start": {
+       "line": 6,
+       "col": 1,
+       "offset": 39
+      },
+      "end": {
+       "line": 10,
+       "col": 35,
+       "offset": 298
+      }
+     }
+    ]
+   }
+  },
+  {
+   "check_id": "fixture-cmd-injection",
+   "path": "prop.py",
+   "start": {
+    "line": 10,
+    "col": 5,
+    "offset": 146
+   },
+   "end": {
+    "line": 10,
+    "col": 36,
+    "offset": 177
+   },
+   "extra": {
+    "metavars": {
+     "$CMD": {
+      "start": {
+       "line": 10,
+       "col": 20,
+       "offset": 161
+      },
+      "end": {
+       "line": 10,
+       "col": 23,
+       "offset": 164
+      },
+      "abstract_content": "cmd",
+      "propagated_value": {
+       "svalue_start": {
+        "line": 9,
+        "col": 11,
+        "offset": 126
+       },
+       "svalue_end": {
+        "line": 9,
+        "col": 26,
+        "offset": 141
+       },
+       "svalue_abstract_content": "\" \".join(parts)"
+      }
+     }
+    },
+    "message": "Untrusted request data reaches a shell command",
+    "metadata": {
+     "category": "security",
+     "confidence": "HIGH",
+     "cwe": "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+    },
+    "severity": "ERROR",
+    "fingerprint": "c20e446f919df20387db9cdab4494423847c69500700e28885c43e0f20aac4bb6c059a4b930a94c9c6341c534d2b510e954dad1b4e358d02f744ff81fb238b67_0",
+    "lines": "    subprocess.run(cmd, shell=True)",
+    "is_ignored": false,
+    "validation_state": "NO_VALIDATOR",
+    "dataflow_trace": {
+     "taint_source": [
+      "CliLoc",
+      [
+       {
+        "path": "prop.py",
+        "start": {
+         "line": 8,
+         "col": 18,
+         "offset": 93
+        },
+        "end": {
+         "line": 8,
+         "col": 39,
+         "offset": 114
+        }
+       },
+       "request.args.get(\"q\")"
+      ]
+     ],
+     "intermediate_vars": [
+      {
+       "location": {
+        "path": "prop.py",
+        "start": {
+         "line": 8,
+         "col": 5,
+         "offset": 80
+        },
+        "end": {
+         "line": 8,
+         "col": 10,
+         "offset": 85
+        }
+       },
+       "content": "parts"
+      },
+      {
+       "location": {
+        "path": "prop.py",
+        "start": {
+         "line": 9,
+         "col": 5,
+         "offset": 120
+        },
+        "end": {
+         "line": 9,
+         "col": 8,
+         "offset": 123
+        }
+       },
+       "content": "cmd"
+      }
+     ],
+     "taint_sink": [
+      "CliLoc",
+      [
+       {
+        "path": "prop.py",
+        "start": {
+         "line": 10,
+         "col": 5,
+         "offset": 146
+        },
+        "end": {
+         "line": 10,
+         "col": 36,
+         "offset": 177
+        }
+       },
+       "subprocess.run(cmd, shell=True)"
+      ]
+     ]
+    },
+    "engine_kind": "OSS",
+    "enclosing_context": [
+     {
+      "kind": "function",
+      "name": "joined",
+      "start": {
+       "line": 6,
+       "col": 1,
+       "offset": 47
+      },
+      "end": {
+       "line": 10,
+       "col": 36,
+       "offset": 177
+      }
+     }
+    ]
+   }
+  },
+  {
+   "check_id": "fixture-cmd-injection",
+   "path": "srccall.py",
+   "start": {
+    "line": 12,
+    "col": 5,
+    "offset": 139
+   },
+   "end": {
+    "line": 12,
+    "col": 44,
+    "offset": 178
+   },
+   "extra": {
+    "metavars": {
+     "$CMD": {
+      "start": {
+       "line": 12,
+       "col": 20,
+       "offset": 154
+      },
+      "end": {
+       "line": 12,
+       "col": 31,
+       "offset": 165
+      },
+      "abstract_content": "\"ping \"+h"
+     }
+    },
+    "message": "Untrusted request data reaches a shell command",
+    "metadata": {
+     "category": "security",
+     "confidence": "HIGH",
+     "cwe": "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+    },
+    "severity": "ERROR",
+    "fingerprint": "3f8ab3526245844ea5a3324b8894ad9f33a84f2819fb41eacd91572618d823e692319628665aa26adeb600ec1d1f89635f87303f05fe84a42985f3cd36d6d13c_0",
+    "lines": "    subprocess.run(\"ping \" + h, shell=True)",
+    "is_ignored": false,
+    "validation_state": "NO_VALIDATOR",
+    "dataflow_trace": {
+     "taint_source": [
+      "CliCall",
+      [
+       [
+        {
+         "path": "srccall.py",
+         "start": {
+          "line": 11,
+          "col": 9,
+          "offset": 124
+         },
+         "end": {
+          "line": 11,
+          "col": 17,
+          "offset": 132
+         }
+        },
+        "get_host"
+       ],
+       [],
+       [
+        "CliLoc",
+        [
+         {
+          "path": "srccall.py",
+          "start": {
+           "line": 7,
+           "col": 12,
+           "offset": 74
+          },
+          "end": {
+           "line": 7,
+           "col": 36,
+           "offset": 98
+          }
+         },
+         "request.args.get(\"host\")"
+        ]
+       ]
+      ]
+     ],
+     "intermediate_vars": [
+      {
+       "location": {
+        "path": "srccall.py",
+        "start": {
+         "line": 11,
+         "col": 5,
+         "offset": 120
+        },
+        "end": {
+         "line": 11,
+         "col": 6,
+         "offset": 121
+        }
+       },
+       "content": "h"
+      }
+     ],
+     "taint_sink": [
+      "CliLoc",
+      [
+       {
+        "path": "srccall.py",
+        "start": {
+         "line": 12,
+         "col": 5,
+         "offset": 139
+        },
+        "end": {
+         "line": 12,
+         "col": 44,
+         "offset": 178
+        }
+       },
+       "subprocess.run(\"ping \" + h, shell=True)"
+      ]
+     ]
+    },
+    "engine_kind": "OSS",
+    "enclosing_context": [
+     {
+      "kind": "function",
+      "name": "handler",
+      "start": {
+       "line": 10,
+       "col": 1,
+       "offset": 101
+      },
+      "end": {
+       "line": 12,
+       "col": 44,
+       "offset": 178
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "errors": [],
+ "paths": {
+  "scanned": [
+   "app.py",
+   "injection.py",
+   "prop.py",
+   "srccall.py",
+   "xfile/helpers.py",
+   "xfile/views.py"
+  ],
+  "skipped": []
+ }
+}

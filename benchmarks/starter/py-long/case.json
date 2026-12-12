@@ -1,0 +1,71 @@
+{
+  "id": "py-long",
+  "language": "python",
+  "description": "Five handlers of 50 to 61 lines, the length of real legacy request handlers. Three have a correct guard and two are injectable (one with a check that validates a constant instead of the request value). In two of the three safe ones (export, notify) the guard is 12 and 14 lines after the request is read and well before the command runs, so a window of a few lines around the source and the sink cannot show it; this is what makes --context-lines and --whole-function-lines matter, because the default shows only 5 lines around each step of a function longer than 40 lines. In the third (receipt) the check follows a path step directly, so it is visible at any setting and must be dismissed at every one: a control. Checked by running the handlers: the three guards let nothing through for thousands of hostile values, and the two real ones pass an injection to the shell.",
+  "root": "code",
+  "rules": [
+    "../py-guards/rule.yaml"
+  ],
+  "scope": {
+    "cwe": [
+      "CWE-78",
+      "CWE-22"
+    ]
+  },
+  "vulnerabilities": [
+    {
+      "id": "archive-wrong-variable",
+      "cwe": "CWE-78",
+      "description": "owner.isalnum() checks a constant taken from ORDERS, and the request value target goes into the tar command unchecked: target='x; id'",
+      "match": [
+        {
+          "source": "orders.py:203",
+          "sink": "orders.py:252"
+        }
+      ]
+    },
+    {
+      "id": "purge-unchecked",
+      "cwe": "CWE-78",
+      "description": "the older parameter is concatenated into the find command: older='1; id'",
+      "match": [
+        {
+          "source": "orders.py:260",
+          "sink": "orders.py:309"
+        }
+      ]
+    }
+  ],
+  "decoys": [
+    {
+      "id": "export-allowlist",
+      "why": "fmt must be one of three exact strings (line 44) before it reaches the command (line 88)",
+      "match": [
+        {
+          "source": "orders.py:32",
+          "sink": "orders.py:88"
+        }
+      ]
+    },
+    {
+      "id": "receipt-realpath",
+      "why": "the path is resolved and must sit under BASE plus a separator (line 122) before it is opened (line 142); the check follows a path step directly, so the default window shows it (a control)",
+      "match": [
+        {
+          "source": "orders.py:96",
+          "sink": "orders.py:142"
+        }
+      ]
+    },
+    {
+      "id": "notify-quoted",
+      "why": "label is replaced by shlex.quote(label) (line 163) before the command is built (line 195)",
+      "match": [
+        {
+          "source": "orders.py:149",
+          "sink": "orders.py:195"
+        }
+      ]
+    }
+  ]
+}

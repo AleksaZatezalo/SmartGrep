@@ -1,0 +1,9 @@
+{
+  "note": "Ground truth for stitched paths. Never put these labels in the sources: they would leak into LLM prompts.",
+  "stitched": [
+    {"caller": "views.py:handler_real", "callee": "helpers.py:run_ping", "truth": "real"},
+    {"caller": "views.py:handler_guarded", "callee": "helpers.py:run_ping_safe", "truth": "false: the callee rejects non-alphanumeric input before the sink"},
+    {"caller": "views_collision.py:handler", "callee": "helpers.py:run_ping", "truth": "false: the call resolves to other.run_ping, which is harmless"}
+  ],
+  "no_path": ["views_const.py:handler passes a constant, so no tainted value reaches the call"]
+}
