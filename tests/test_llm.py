@@ -1,3 +1,7 @@
+"""Tests for `smartgrep.llm`: the output schema, validation of replies, the Anthropic client (against
+a stub, never the network), the on-disk response cache, and the cost and token estimates.
+"""
+
 from __future__ import annotations
 
 import hashlib
@@ -27,6 +31,7 @@ UNSUPPORTED = {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "mu
 
 
 def _walk(node):
+    """Every dict inside a nested JSON structure, the structure's own root first."""
     if isinstance(node, dict):
         yield node
         for v in node.values():
@@ -104,6 +109,9 @@ def test_missing_and_non_object_replies_are_rejected():
 
 
 class StubMessages:
+    """Stands in for ``client.messages``: returns (or raises) the scripted responses in order and
+    records the keyword arguments of every request."""
+
     def __init__(self, *responses):
         self.responses, self.calls = list(responses), []
 
@@ -116,10 +124,13 @@ class StubMessages:
 
 
 def stub(*responses) -> types.SimpleNamespace:
+    """A client whose ``messages`` is a `StubMessages` with these responses."""
     return types.SimpleNamespace(messages=StubMessages(*responses))
 
 
 def reply(data=None, *, stop="end_turn", text=None, tokens=(10, 5), category=None):
+    """A response shaped like the SDK's: a thinking block, then a text block holding `data` as JSON
+    (`DEFAULT_REPLY` if None, or `text` verbatim). `category` fills ``stop_details`` for a refusal."""
     block = types.SimpleNamespace(type="text", text=text if text is not None else json.dumps(DEFAULT_REPLY if data is None else data))
     thinking = types.SimpleNamespace(type="thinking", text="ignored")
     return types.SimpleNamespace(
@@ -130,6 +141,7 @@ def reply(data=None, *, stop="end_turn", text=None, tokens=(10, 5), category=Non
 
 
 def http_error(cls, status):
+    """An SDK API error of class `cls` for an HTTP response with this status."""
     request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
     return cls("boom", response=httpx.Response(status, request=request), body=None)
 

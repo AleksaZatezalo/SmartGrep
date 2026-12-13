@@ -1,3 +1,7 @@
+"""Tests for `smartgrep.bench.metrics`, `results` and `report`: IRIS's metrics under each policy, the
+counts of what triage did, repeats, cost, storage, and the rendered tables.
+"""
+
 from __future__ import annotations
 
 import json
@@ -15,6 +19,7 @@ from smartgrep.llm import Usage, estimate_cost
 
 
 def rec(id, outcome, verdict=None, *, status="triaged", vulns=(), decoys=(), kind="path", stitched=False):
+    """A `SiteRecord` with the fields the tests care about set and the others filled in."""
     return SiteRecord(
         id=id, kind=kind, stitched=stitched, path="a.py", line=1, cwe="CWE-78", severity="ERROR", status=status,
         verdict=verdict, confidence="high" if verdict else None, explanation="why", origin="llm" if verdict else None,

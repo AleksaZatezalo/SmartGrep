@@ -21,12 +21,13 @@ from smartgrep.pipeline import ScanSettings
 from conftest import pack_state
 
 STARTER = Path(__file__).parent.parent / "benchmarks" / "starter"
-CUSTOM_RULE_CASES = ["py-cmdi", "py-stitch", "py-guards", "py-long"]
+CUSTOM_RULE_CASES = ["py-cmdi", "py-stitch", "py-guards", "py-long"]  # they carry their own rules: no pack needed
 FIXTURE_CASES = {"py-cmdi", "py-stitch"}  # these two reuse the unit-test fixtures in tests/fixtures
-PACK_CASES = ["js-express", "java-servlet", "go-http", "php-site"]
+PACK_CASES = ["js-express", "java-servlet", "go-http", "php-site"]  # scanned with the pinned opengrep-rules
 
 
 def analyzer_run(case_ids: list[str], state: Path):
+    """Scan the given starter cases with opengrep and score the analyzer alone (no model is called)."""
     benchmark = load_benchmark(STARTER).select(case_ids)
     scanner = make_scanner(state=state, base=ScanSettings())
     results = run_benchmark(benchmark, [EvalConfig()], scanner=scanner, llm_factory=None, dry_run=True)

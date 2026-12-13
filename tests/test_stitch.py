@@ -1,3 +1,10 @@
+"""Tests for `smartgrep.stitch`: finding callees, deriving bridge rules, joining flows across files,
+and the caps that keep the joins from flooding a run.
+
+Offline, from hand-made findings and the saved scans in ``fixtures/``. The tests marked ``opengrep``
+validate and run bridge rules with the real binary.
+"""
+
 from __future__ import annotations
 
 import copy
@@ -21,6 +28,7 @@ from conftest import (
 
 
 def fn(name: str, start: int, end: int, path: str) -> Scope:
+    """A function `Scope` named `name`, covering lines `start` to `end` of `path`."""
     return Scope("function", name, start, end, path)
 
 
@@ -87,6 +95,7 @@ def test_a_constructor_is_called_by_its_class_name():
 
 # ------------------------------------------------------------------- bridge rules
 
+# A taint rule shaped like the pack's, with a sanitizer, a propagator and an ``interfile`` option.
 TAINT = TaintRule(
     origin="python.flask.security.injection.os-system",
     languages=["python"],
@@ -106,6 +115,7 @@ TAINT = TaintRule(
 
 
 def callee(name="run_ping", cwes=("CWE-78",), n_evidence=1, path="helpers.py", severity="ERROR") -> Callee:
+    """A `Callee` in `path` that holds `n_evidence` flagged operations."""
     sc = fn(name, 5, 9, path)
     return Callee(name, path, sc, set(cwes), [evidence(path=path, fname=name, severity=severity) for _ in range(n_evidence)])
 
@@ -167,6 +177,7 @@ def test_bridge_rule_ids_are_deterministic_and_distinct_per_rule():
 
 
 def _rule_file(path: Path, **rule) -> Path:
+    """Write a one-rule taint rules file at `path`; keyword arguments override keys of the rule."""
     base = {
         "id": "r", "mode": "taint", "languages": ["python"], "severity": "ERROR", "message": "m",
         "metadata": {"cwe": ["CWE-78: x"]}, "pattern-sources": [{"pattern": "src(...)"}],
@@ -205,6 +216,11 @@ def test_load_taint_rules_skips_what_cannot_be_bridged(tmp_path):
 
 
 def bridge_finding(path="views.py", call_line=8, name="run_ping", cwe=("CWE-78",), arg_same_as_source=False, **kw):
+    """A finding from the bridge scan: a flow from a source to the argument of a call of `name`.
+
+    It carries the ``$SGF`` and ``$SGARG`` bindings the stitcher reads. With `arg_same_as_source`
+    the argument is the source expression itself, on the call's own line.
+    """
     trace = (step("source", path, call_line - 1, "request.args.get"), step("var", path, call_line - 1, "host"), step("sink", path, call_line, "host"))
     if arg_same_as_source:
         trace = (step("source", path, call_line, "request.args.get"), step("sink", path, call_line, "request.args.get"))
@@ -274,6 +290,7 @@ def test_one_name_cannot_flood_the_results():
 
 
 def callee_with_evidence_lines(path, lines, name="run_ping"):
+    """A `Callee` in `path` with one piece of evidence on each of `lines`."""
     sc = fn(name, 1, 99, path)
     return Callee(name, path, sc, {"CWE-78"}, [evidence(path=path, fname=name, line=ln, start=1, end=99) for ln in lines])
 
@@ -331,6 +348,7 @@ def test_assembly_is_deterministic_whatever_order_the_flows_arrive_in():
 
 
 def _pairs(findings):
+    """``(call site, callee location, callee name)`` for each stitched finding."""
     out = set()
     for f in findings:
         call = next(s for s in f.trace if s.kind == "call")

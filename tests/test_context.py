@@ -1,3 +1,8 @@
+"""Tests for `smartgrep.context`: excerpts around marked lines, collapsing and thinning the steps of a
+path, and whole prompts for single-file and stitched paths, including their handling of hostile
+code and of backticks inside it.
+"""
+
 from __future__ import annotations
 
 import json
@@ -15,6 +20,8 @@ from conftest import (
     PYCMDI, SAVED_SCAN, SAVED_STITCH_BRIDGE, SAVED_STITCH_SCAN, STITCH, make_finding, make_path_finding, make_site,
 )
 
+# A small file for the excerpt tests (the line numbers are in the comments): a class whose method
+# guards a value on line 7 and uses it on line 9.
 SRC = [
     "import os",                                   # 1
     "",                                            # 2
@@ -29,8 +36,8 @@ SRC = [
     "    def other(self):",                        # 11
     "        pass",                                # 12
 ]
-SCOPES = (Scope("function", "get", 5, 9), Scope("class", "Handler", 4, 12))
-NARROW = ContextOptions(context_lines=1, whole_function_lines=0)
+SCOPES = (Scope("function", "get", 5, 9), Scope("class", "Handler", 4, 12))  # what opengrep would report for SRC
+NARROW = ContextOptions(context_lines=1, whole_function_lines=0)  # a one-line window, with whole-function display off
 
 
 # --------------------------------------------------------------------- excerpts
@@ -108,6 +115,7 @@ def test_excerpt_handles_marks_past_the_end_of_the_file():
 
 
 def _steps(spec):
+    """Steps from ``(kind, path, line, text)`` tuples."""
     return [Step(kind, Span(path, line, 1), text) for kind, path, line, text in spec]
 
 
@@ -145,6 +153,7 @@ def _known_scopes(findings):
 
 @pytest.fixture(scope="module")
 def pycmdi_sites():
+    """The sites of the ``pycmdi`` fixture with their prompts built, keyed by ``(path, line)``."""
     findings = parse_results(json.loads(SAVED_SCAN.read_text()))
     sites, _ = build_sites(findings, prefilter=False)
     reader, known = SourceReader(PYCMDI), _known_scopes(findings)
@@ -157,6 +166,7 @@ def pycmdi_sites():
 
 @pytest.fixture(scope="module")
 def stitch_sites(tmp_path_factory):
+    """The sites of the ``stitch`` fixture, stitched ones included, with their prompts built."""
     scan = parse_results(json.loads(SAVED_STITCH_SCAN.read_text()))
     result = stitch(
         scan, target=STITCH, rule_dirs=[], out_dir=tmp_path_factory.mktemp("o"), binary="",
@@ -171,6 +181,7 @@ def stitch_sites(tmp_path_factory):
 
 
 def _stitched(stitch_sites, caller):
+    """The stitched site whose prompt mentions `caller`."""
     return next(s for s in stitch_sites if s.stitched and caller in s.prompt)
 
 

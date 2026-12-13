@@ -16,11 +16,15 @@ from typing import Iterable
 
 from .models import SEVERITY_RANK, Finding, Site
 
+# Directory names that mark test code, compared case-insensitively against each directory of a path.
 _TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "testdata", "test_data", "fixtures", "e2e"}
+# Directory names that mark third-party or generated code: dependencies, build output, virtualenvs.
 _VENDOR_DIRS = {
     "node_modules", "vendor", "third_party", "third-party", "bower_components",
     "dist", "build", "__pycache__", ".venv", "venv", "site-packages",
 }
+# Test files by naming convention, matched against the file name only: test_*.py, *_test.go/py/rb/ex(s),
+# *.test.* and *.spec.* for JS/TS, *Test(s).java/kt/cs/scala/swift, and *_spec.rb.
 _TEST_FILE_RE = re.compile(
     r"(^test_[^/]*\.py$)"
     r"|(_test\.(go|py|rb|exs?)$)"
@@ -32,7 +36,11 @@ _MINIFIED_RE = re.compile(r"\.min\.(js|css)$")
 
 
 def path_reason(path: str) -> str | None:
-    """Why `path` should not be triaged, or None."""
+    """Why `path` should not be triaged (test, vendored or generated, minified), or None.
+
+    The directories are checked first, outermost first, then the file name. A file is never
+    matched against the directory lists, so a file that is itself called ``build`` is not skipped.
+    """
     parts = path.split("/")
     for part in parts[:-1]:
         low = part.lower()
@@ -49,6 +57,7 @@ def path_reason(path: str) -> str | None:
 
 
 def _group_key(f: Finding) -> str:
+    """How pattern-only findings are bucketed: by their first CWE, or by rule when they have none."""
     return f.cwe[0] if f.cwe else f"rule:{f.rule_id}"
 
 
@@ -64,6 +73,7 @@ def _path_key(f: Finding) -> tuple:
 
 
 def _overlaps(a_first: int, a_last: int, b_first: int, b_last: int) -> bool:
+    """Do two inclusive line ranges share at least one line?"""
     return a_first <= b_last and b_first <= a_last
 
 
@@ -81,11 +91,13 @@ def group_sites(findings: Iterable[Finding]) -> list[Site]:
     traced = [f for f in findings if f.trace]
     plain = [f for f in findings if not f.trace]
 
+    # 1. Taint findings: one site per distinct path.
     by_path: dict[tuple, list[Finding]] = defaultdict(list)
     for f in traced:
         by_path[_path_key(f)].append(f)
     path_sites: list[Site] = []
     for group in by_path.values():
+        # Longest trace first: it is the most detailed, so it represents the site (`Site.path_finding`).
         group.sort(key=lambda f: (-len(f.trace), f.rule_id))
         sink = next((s for s in reversed(group[0].trace) if s.kind == "sink"), group[0].trace[-1])
         cwe = next((c for f in group for c in f.cwe), None)
@@ -94,6 +106,7 @@ def group_sites(findings: Iterable[Finding]) -> list[Site]:
         )
     path_sites.sort(key=lambda s: (s.path, s.line, s.id))
 
+    # 2. Pattern-only findings on an ordinary path's sink join that path instead of standing alone.
     leftovers: list[Finding] = []
     for p in sorted(plain, key=lambda f: (f.path, f.span.line, f.rule_id)):
         host = next(
@@ -109,6 +122,8 @@ def group_sites(findings: Iterable[Finding]) -> list[Site]:
         else:
             leftovers.append(p)
 
+    # 3. The rest become pattern sites. Within a file and CWE, sweep the findings in line order and
+    # start a new site whenever one begins after the last line of the group collected so far.
     buckets: dict[tuple[str, str], list[Finding]] = defaultdict(list)
     for f in leftovers:
         buckets[(f.path, _group_key(f))].append(f)
@@ -131,6 +146,7 @@ def group_sites(findings: Iterable[Finding]) -> list[Site]:
 
 
 def _pattern_site(path: str, key: str, findings: list[Finding]) -> Site:
+    """A pattern `Site` spanning `findings`; `key` is a CWE id, or ``rule:<id>`` for findings with none."""
     cwe = None if key.startswith("rule:") else key
     return Site(
         path=path,
@@ -168,8 +184,10 @@ def build_sites(
 ) -> tuple[list[Site], dict[str, int]]:
     """Apply scope filters, group into sites, mark prefiltered sites, and order by priority.
 
-    `categories=None` keeps every category and `cwes=None` every weakness. Returns
-    ``(sites, dropped)`` where `dropped` counts findings removed by the scope filters.
+    `categories=None` keeps every category and `cwes=None` every weakness; `prefilter=False`
+    turns the test/vendored path heuristic off. A finding whose ``uid`` was already seen is dropped
+    as a duplicate. Returns ``(sites, dropped)`` where `dropped` counts the findings removed, by
+    reason (``duplicate``, ``category``, ``severity``, ``cwe``). Sites are ordered by `Site.sort_key`.
     """
     dropped: Counter[str] = Counter()
     kept: list[Finding] = []

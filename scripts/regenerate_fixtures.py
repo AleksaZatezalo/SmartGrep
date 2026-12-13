@@ -24,6 +24,11 @@ FIXTURES = ROOT / "tests" / "fixtures"
 
 
 def keep_what_the_parser_reads(raw: dict) -> dict:
+    """Trim opengrep's JSON to what `smartgrep.scanner` reads, so the saved files stay small.
+
+    That is the version, the results, the errors and the list of scanned files (``skipped`` is
+    emptied). Rule ids lose any machine-specific prefix in front of them.
+    """
     out = {
         "version": raw.get("version"),
         "results": raw["results"],
@@ -37,15 +42,20 @@ def keep_what_the_parser_reads(raw: dict) -> dict:
 
 
 def main() -> None:
+    """Scan the two fixtures with the real opengrep, run the stitcher's bridge scan on the second,
+    and save the three outputs under tests/fixtures/."""
     binary = find_opengrep()
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
 
+        # pycmdi: single-file taint flows, from one hand-written rule. Staging gives its rule the
+        # same registry-style id a real scan would use.
         pycmdi = FIXTURES / "pycmdi"
         staged = stage_rules([pycmdi / "rule.yaml"], tmp_path / "staged", key="fx-pycmdi")
         raw = run_opengrep(pycmdi, staged, binary=binary)
         (FIXTURES / "opengrep_pycmdi.json").write_text(json.dumps(keep_what_the_parser_reads(raw), indent=1))
 
+        # stitch: the first scan, and then the bridge scan that `stitch` derives from it.
         stitch_dir = FIXTURES / "stitch"
         staged = stage_rules([stitch_dir / "rule.yaml"], tmp_path / "staged", key="fx-stitch")
         raw = run_opengrep(stitch_dir, staged, binary=binary)

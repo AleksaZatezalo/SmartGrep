@@ -8,7 +8,7 @@ from typing import Callable, Sequence
 from .metrics import POLICY_TITLES, SiteRecord, add_confusions, confusion, is_reported, summarize, verdict_flips
 from .results import EvalConfig, EvalResults, Run
 
-BASELINE = "analyzer"
+BASELINE = "analyzer"  # the policy that means "no triage": every site the analyzer produced
 
 # --------------------------------------------------------------------------- formatting
 
@@ -22,18 +22,22 @@ def _spread(values: Sequence[float], fmt: Callable[[float], str]) -> str:
 
 
 def _int(v: float) -> str:
+    """A whole number, or one decimal if it is not whole (a mean over repeats can be fractional)."""
     return f"{v:.0f}" if float(v).is_integer() else f"{v:.1f}"
 
 
 def _pct(v: float) -> str:
+    """A fraction as a percentage with one decimal: 0.471 becomes ``47.1%``."""
     return f"{100 * v:.1f}%"
 
 
 def _f2(v: float) -> str:
+    """Two decimals (for F1)."""
     return f"{v:.2f}"
 
 
 def _money(v: float) -> str:
+    """Dollars, with three decimals under $1 so that small costs stay visible."""
     return f"${v:.3f}" if v < 1 else f"${v:.2f}"
 
 
@@ -43,11 +47,13 @@ def _ratio(num: Sequence[int], den: Sequence[int]) -> str:
 
 
 def _table(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
+    """A markdown table, as lines."""
     out = ["| " + " | ".join(headers) + " |", "|" + "|".join("---" for _ in headers) + "|"]
     return out + ["| " + " | ".join(r) + " |" for r in rows]
 
 
 def _plain(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
+    """A fixed-width text table for the terminal, each column as wide as its widest cell."""
     widths = [max(len(h), *(len(r[i]) for r in rows)) for i, h in enumerate(headers)]
 
     def line(cells: Sequence[str]) -> str:
@@ -57,12 +63,15 @@ def _plain(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
 
 
 def _clip(text: str, n: int = 190) -> str:
+    """`text` on one line, cut to `n` characters with an ellipsis."""
     text = " ".join(text.split())
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
 # ------------------------------------------------------------------------------ tables
 
+# The columns of the comparison table, in order. A column is shown only if some row has it; the
+# console table leaves out the widest ones.
 MARKDOWN_COLUMNS = (
     "configuration", "detected", "AvgFDR", "AvgF1", "sites", "real", "decoy+unlabelled", "vulns found",
     "real kept", "false removed", "calls (cached)", "tokens in/out", "est. cost",
@@ -85,11 +94,13 @@ def _baselines(results: EvalResults) -> list[tuple[str, Run]]:
 
 
 def _fdr(aggs) -> str:
+    """AvgFDR over the runs as a percentage (with the range across repeats), or ``-`` if none reported anything."""
     vals = [a.avg_fdr for a in aggs if a.avg_fdr is not None]
     return _spread(vals, _pct) if vals else "-"
 
 
 def baseline_row(label: str, run: Run) -> dict[str, str]:
+    """The table row (column name -> cell text) for the analyzer alone, from one run."""
     a = run.aggregate(BASELINE)
     return {
         "configuration": label, "detected": f"{a.detected}/{a.cases}", "AvgFDR": _fdr([a]), "AvgF1": _f2(a.avg_f1),
@@ -99,6 +110,8 @@ def baseline_row(label: str, run: Run) -> dict[str, str]:
 
 
 def config_row(config: EvalConfig, runs: Sequence[Run], policy: str) -> dict[str, str]:
+    """The table row for one configuration under `policy`: the metrics, what triage did to the
+    analyzer's sites, and the calls and cost. With repeats, a cell shows the mean and range."""
     aggs = [r.aggregate(policy) for r in runs]
     conf = [r.confusion(policy) for r in runs]
     usage = [r.usage() for r in runs]
@@ -130,6 +143,7 @@ def comparison_rows(results: EvalResults, policy: str) -> list[dict[str, str]]:
 
 
 def _render(rows: Sequence[dict[str, str]], columns: Sequence[str], plain: bool) -> list[str]:
+    """Rows as a table limited to `columns` (those no row has are left out): plain text, or markdown."""
     cols = [c for c in columns if any(c in r for r in rows)]
     cells = [[r.get(c, "") for c in cols] for r in rows]
     return (_plain if plain else _table)(cols, cells)
@@ -139,6 +153,7 @@ def _render(rows: Sequence[dict[str, str]], columns: Sequence[str], plain: bool)
 
 
 def site_kind(record: SiteRecord) -> str:
+    """The kind a site is listed under: ``stitched path``, ``path`` or ``pattern``."""
     if record.stitched:
         return "stitched path"
     return "path" if record.kind == "path" else "pattern"
@@ -171,6 +186,7 @@ def by_kind_rows(results: EvalResults, policy: str = "not_dismissed") -> list[li
 
 
 def _first_runs(results: EvalResults) -> list[Run]:
+    """The first repeat of each configuration: the diagnostics list one run's mistakes, not every repeat's."""
     return [results.runs_for(c)[0] for c in results.configs()]
 
 
@@ -191,10 +207,12 @@ def surviving_false(run: Run, policy: str = "not_dismissed") -> list[tuple[str, 
 
 
 def unlabelled(run: Run) -> list[tuple[str, SiteRecord]]:
+    """Sites the analyzer reported that match no label: IRIS counts them as false positives."""
     return [(c.case_id, r) for c in run.cases for r in c.records if r.status != "prefiltered" and r.outcome == "unlabelled"]
 
 
 def ambiguous(run: Run) -> list[tuple[str, SiteRecord]]:
+    """Sites that match both a vulnerability and a decoy, which means the labels overlap."""
     return [(c.case_id, r) for c in run.cases for r in c.records if r.ambiguous]
 
 
@@ -214,6 +232,7 @@ def coverage_gaps(run: Run) -> tuple[list[tuple[str, str]], list[tuple[str, str]
 
 
 def _site_line(case_id: str, r: SiteRecord) -> str:
+    """One bullet about a site: its case, location, labels and (if it was judged) the verdict with its reason."""
     where = f"`{case_id}` {r.summary}"
     labels = ", ".join(r.vulnerabilities or r.decoys) or "unlabelled"
     if r.verdict is None:
@@ -222,6 +241,7 @@ def _site_line(case_id: str, r: SiteRecord) -> str:
 
 
 def _kept(record: SiteRecord, policy: str) -> bool:
+    """Is the site still reported under `policy`? (Prefiltered sites never are.)"""
     return record.status != "prefiltered" and is_reported(record, policy)
 
 
@@ -241,6 +261,12 @@ def spend(results: EvalResults) -> tuple[int, int, float | None]:
 
 
 def render_markdown(results: EvalResults) -> str:
+    """The evaluation's report.md.
+
+    It explains the metrics, then gives the comparison tables (for a dry run, the analyzer baseline
+    only), a per-case table, what triage did by kind of site, where the labels and the analyzer
+    disagree, the sites triage got wrong, and, when the sweep repeated runs, how noisy the verdicts were.
+    """
     n_cases = len(results.cases)
     n_vuln = sum(c["vulnerabilities"] for c in results.cases)
     n_decoy = sum(c["decoys"] for c in results.cases)

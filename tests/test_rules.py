@@ -1,3 +1,10 @@
+"""Tests for `smartgrep.rules`: unique rule ids, rewriting rule files, staging, choosing rule
+directories, and syncing the pinned pack with git.
+
+The sync tests use a throwaway local git repository, never the network. The one test that fires
+rules for real is marked ``opengrep``.
+"""
+
 from __future__ import annotations
 
 import shutil
@@ -77,12 +84,14 @@ def test_rewrite_survives_non_ascii_content():
 
 
 def _write(path: Path, text: str) -> Path:
+    """Write `text` to `path`, creating its directories; returns `path`."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
     return path
 
 
 def _ids(root: Path) -> list[str]:
+    """The id of every rule in every rules file under `root`, in file order."""
     out = []
     for f in sorted(root.rglob("*.y*ml")):
         out += [r["id"] for r in yaml.safe_load(f.read_text())["rules"]]
@@ -174,6 +183,7 @@ def test_select_rule_dirs_returns_only_existing_known_directories_in_stable_orde
 
 
 def _make_remote(tmp_path: Path) -> tuple[Path, str]:
+    """A local git repository holding `RULES` as ``python/r.yaml``; returns it and its commit."""
     repo = tmp_path / "remote"
     repo.mkdir()
     env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t", "PATH": "/usr/bin:/bin"}

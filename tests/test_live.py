@@ -21,6 +21,10 @@ pytestmark = pytest.mark.live
 
 
 def run(tmp_path, target, saved, bridge=None):
+    """Run ``smartgrep scan`` for real (model calls included) on a saved scan; returns findings.json.
+
+    The exit status must be 0.
+    """
     args = ["scan", str(target), "--opengrep-json", str(saved), "--out", str(tmp_path / "out"),
             "--state-dir", str(tmp_path / "state"), "-q"]
     if bridge:
@@ -30,6 +34,7 @@ def run(tmp_path, target, saved, bridge=None):
 
 
 def site(data, *, stitched=None, caller=None, sink_line=None, path=None):
+    """The first site in `data` that meets every criterion given; fails the test if there is none."""
     for s in data["sites"]:
         if stitched is not None and s["stitched"] != stitched:
             continue
@@ -44,6 +49,7 @@ def site(data, *, stitched=None, caller=None, sink_line=None, path=None):
 
 
 def explain(s):
+    """A site's verdict and explanation on one line, for assertion messages."""
     a = s["assessment"]
     return f"{a['verdict']} ({a['confidence']}): {a['explanation']} | edges={a['edges']}"
 

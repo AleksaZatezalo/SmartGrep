@@ -17,13 +17,17 @@ from typing import Any
 from . import __version__
 from .models import Finding, Site, Step
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 2  # of findings.json: bump it when the layout changes incompatibly
 SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
-_LEVEL = {"ERROR": "error", "WARNING": "warning", "INFO": "note"}
+_LEVEL = {"ERROR": "error", "WARNING": "warning", "INFO": "note"}  # opengrep severity -> SARIF level
 
 
 def bucket(site: Site) -> str:
-    """Which section of the report a site belongs to."""
+    """Which section of the report a site belongs to.
+
+    A triaged site goes by its verdict: ``likely_real``, ``needs_review`` or ``dismissed``. Any other
+    site goes by its status: ``prefiltered``, ``not_triaged``, ``error`` (or ``pending``).
+    """
     if site.status == "triaged" and site.assessment:
         return {
             "true_positive": "likely_real",
@@ -34,6 +38,7 @@ def bucket(site: Site) -> str:
 
 
 def counts(sites: list[Site]) -> dict[str, int]:
+    """How many sites are in each bucket; every bucket is present, with 0 if it is empty."""
     c = Counter(bucket(s) for s in sites)
     return {
         k: c.get(k, 0)
@@ -42,6 +47,7 @@ def counts(sites: list[Site]) -> dict[str, int]:
 
 
 def stitched_counts(sites: list[Site]) -> dict[str, int]:
+    """``total`` stitched sites, and how many of them are in each bucket that occurs."""
     st = [s for s in sites if s.stitched]
     c = Counter(bucket(s) for s in st)
     return {"total": len(st), **{k: v for k, v in c.items()}}
@@ -51,10 +57,12 @@ def stitched_counts(sites: list[Site]) -> dict[str, int]:
 
 
 def _step_dict(s: Step) -> dict[str, Any]:
+    """A step as it appears in findings.json."""
     return {"kind": s.kind, "path": s.span.path, "line": s.span.line, "text": s.text}
 
 
 def _finding_dict(f: Finding) -> dict[str, Any]:
+    """A member finding as it appears in findings.json (its trace is on the site, not repeated here)."""
     return {
         "uid": f.uid,
         "rule": f.rule_id,
@@ -69,6 +77,7 @@ def _finding_dict(f: Finding) -> dict[str, Any]:
 
 
 def site_dict(site: Site) -> dict[str, Any]:
+    """A site as it appears in findings.json: location, status, verdict, steps, call edges, findings."""
     a = site.assessment
     return {
         "id": site.id,
@@ -93,6 +102,7 @@ def site_dict(site: Site) -> dict[str, Any]:
 
 
 def build_json(meta: dict[str, Any], sites: list[Site]) -> dict[str, Any]:
+    """The findings.json document: the run's `meta` plus ``counts`` and ``stitched``, and every site."""
     return {
         "schema_version": SCHEMA_VERSION,
         "meta": {**meta, "counts": counts(sites), "stitched": stitched_counts(sites)},
@@ -104,10 +114,12 @@ def build_json(meta: dict[str, Any], sites: list[Site]) -> dict[str, Any]:
 
 
 def _loc(site: Site) -> str:
+    """A site's location as a markdown code span."""
     return f"`{site.path}:{site.line}`"
 
 
 def _path_summary(site: Site) -> str | None:
+    """One line about a path (source, sink, step count, and the files a stitched path crosses); None for a pattern site."""
     steps = site.steps
     if not steps:
         return None
@@ -121,18 +133,21 @@ def _path_summary(site: Site) -> str | None:
 
 
 def _edge_table(site: Site) -> list[str]:
+    """The model's answers for each call edge as a markdown table; no lines if there are none."""
     a = site.assessment
     if not a or not a.edges:
         return []
     rows = ["| Edge | Resolves to callee | Call site reachable | Taint preserved | Evidence |", "|---|---|---|---|---|"]
     for e in a.edges:
         callee = next((x.callee for i, x in enumerate(site.edges, 1) if i == e.edge), "")
+        # A pipe or newline in the model's note would break the table.
         note = e.note.replace("|", "\\|").replace("\n", " ")
         rows.append(f"| {e.edge} `{callee}` | {e.resolves_to_callee} | {e.call_site_reachable} | {e.taint_preserved} | {note} |")
     return rows + [""]
 
 
 def _site_block(site: Site, n: int) -> list[str]:
+    """The markdown for site number `n` of a section: heading, facts, explanation, path, edges and rules."""
     a = site.assessment
     rules = sorted({f.rule_id for f in site.findings})
     meta_bits = [site.severity]
@@ -156,6 +171,12 @@ def _site_block(site: Site, n: int) -> list[str]:
 
 
 def render_markdown(meta: dict[str, Any], sites: list[Site]) -> str:
+    """The report.md text: a summary, then the sections a reader should look at in order.
+
+    Likely real and needs-review sites get a full block each. Dismissed sites are a table with the
+    model's reason, so a wrong dismissal can be caught. Skipped, not triaged and error sites are
+    one line each.
+    """
     c = counts(sites)
     st = stitched_counts(sites)
     u = meta.get("usage", {})
@@ -230,6 +251,7 @@ def render_markdown(meta: dict[str, Any], sites: list[Site]) -> str:
 
 
 def _location(path: str, line: int, col: int, end_line: int, end_col: int, text: str | None = None) -> dict[str, Any]:
+    """A SARIF ``location``. A column or end line of 0 (unknown) and a missing `text` are left out."""
     region: dict[str, Any] = {"startLine": line}
     if col:
         region["startColumn"] = col
@@ -249,6 +271,16 @@ def _location(path: str, line: int, col: int, end_line: int, end_col: int, text:
 
 
 def build_sarif(meta: dict[str, Any], sites: list[Site], target_uri: str) -> dict[str, Any]:
+    """The results.sarif document (SARIF 2.1.0).
+
+    There is one SARIF result per *finding*, not per site, so a path that three rules reported
+    appears three times; each result carries the verdict of its site under ``properties.smartgrep``.
+    A taint finding also gets a ``codeFlows`` entry for its steps. Dismissals are annotations, never
+    deletions: a finding the model called a false positive gets a suppression with status
+    ``underReview`` (suggested by a model, not yet agreed by a person), and one skipped by the path
+    heuristic gets ``accepted`` (a configured policy). `target_uri` is the ``%SRCROOT%`` that every
+    location is relative to.
+    """
     rule_index: dict[str, int] = {}
     rules: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
@@ -279,6 +311,7 @@ def build_sarif(meta: dict[str, Any], sites: list[Site], target_uri: str) -> dic
             )
 
         for f in site.findings:
+            # Each rule is listed once in the driver, and results refer to it by its index.
             if f.rule_id not in rule_index:
                 rule_index[f.rule_id] = len(rules)
                 rules.append(
@@ -344,6 +377,10 @@ def build_sarif(meta: dict[str, Any], sites: list[Site], target_uri: str) -> dic
 
 
 def write_reports(out_dir: Path, meta: dict[str, Any], sites: list[Site]) -> None:
+    """Write findings.json, report.md and results.sarif into `out_dir`, creating it if needed.
+
+    `meta["target"]` must be set: it becomes the SARIF source root.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "findings.json").write_text(
         json.dumps(build_json(meta, sites), indent=2, ensure_ascii=False), encoding="utf-8"

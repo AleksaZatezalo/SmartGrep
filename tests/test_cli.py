@@ -1,3 +1,10 @@
+"""Tests for ``smartgrep scan`` (`smartgrep.cli`): dry runs, a full run with a scripted model, the
+cache, the filters, exit codes and error messages.
+
+Offline: scans come from the saved opengrep output and the model is a `FakeLLM`. The tests marked
+``opengrep`` run the whole pipeline with the real binary.
+"""
+
 from __future__ import annotations
 
 import json
@@ -21,6 +28,8 @@ SCRIPT = {
 
 
 def scan(tmp_path: Path, *extra: str, target: Path = STITCH, saved=SAVED_STITCH_SCAN, bridge=SAVED_STITCH_BRIDGE):
+    """Run ``smartgrep scan`` on `target` from saved scans, writing to ``tmp_path/out``; returns the
+    exit status. Passing None for `saved` or `bridge` leaves that option out."""
     args = ["scan", str(target), "--out", str(tmp_path / "out"), "--state-dir", str(tmp_path / "state"), "-q"]
     if saved is not None:
         args += ["--opengrep-json", str(saved)]
@@ -30,11 +39,14 @@ def scan(tmp_path: Path, *extra: str, target: Path = STITCH, saved=SAVED_STITCH_
 
 
 def findings(tmp_path: Path) -> dict:
+    """The findings.json that `scan` wrote."""
     return json.loads((tmp_path / "out" / "findings.json").read_text())
 
 
 @pytest.fixture
 def fake(monkeypatch):
+    """Replace the Anthropic client with a scripted `FakeLLM`. A dummy API key is set so that the
+    key check passes; nothing reaches the network."""
     llm = FakeLLM(SCRIPT)
     monkeypatch.setattr(cli, "AnthropicLLM", lambda *a, **k: llm)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")

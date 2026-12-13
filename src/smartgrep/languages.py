@@ -67,6 +67,11 @@ _SKIP_DIRS = {
 
 
 def _lookup(name: str) -> tuple[tuple[str, ...], str] | None:
+    """The ``(rule directories, fence language)`` row for a file name, or None for an unknown type.
+
+    Dockerfiles are recognized by name (``Dockerfile``, ``Dockerfile.prod``); everything else by
+    its lower-cased extension.
+    """
     if name == "Dockerfile" or name.startswith("Dockerfile."):
         return (("dockerfile",), "dockerfile")
     return _BY_EXT.get(os.path.splitext(name)[1].lower())
@@ -94,6 +99,7 @@ def inspect_target(target: Path, *, max_files: int = 200_000) -> tuple[set[str],
         return found, known
     seen = 0
     for _dirpath, dirnames, filenames in os.walk(target):
+        # Assigning to the slice prunes the walk: os.walk will not descend into what is removed.
         dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
         for name in filenames:
             seen += 1
@@ -101,10 +107,12 @@ def inspect_target(target: Path, *, max_files: int = 200_000) -> tuple[set[str],
             if hit:
                 found.update(hit[0])
                 known += 1
+        # Checked once per directory, so the walk can overshoot `max_files` by that directory's files.
         if seen >= max_files:
             break
     return found, known
 
 
 def detect_rulesets(target: Path, *, max_files: int = 200_000) -> set[str]:
+    """Just the rule directories from `inspect_target`."""
     return inspect_target(target, max_files=max_files)[0]

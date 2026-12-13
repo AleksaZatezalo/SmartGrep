@@ -12,6 +12,10 @@ opengrep scan ──► stitch across files ──► group into taint paths ─
 
 ## Quick start
 
+SmartGrep runs [opengrep](https://github.com/opengrep/opengrep), it does not bundle it, so opengrep must be on your
+`PATH` (or given with `--opengrep-bin`). You also need `git` (the first run fetches the rules) and an Anthropic API key,
+except for `--dry-run`.
+
 ```bash
 uv sync
 export ANTHROPIC_API_KEY=...
@@ -35,7 +39,17 @@ Useful flags: `--model` (default `claude-sonnet-5-5`), `--effort` (default `medi
 (cost cap, highest priority first), `--min-severity`, `--cwe CWE-78` (only that weakness, repeatable),
 `--no-stitch`, `--refresh` (ignore the cache), `--context-lines` and `--whole-function-lines` (how much code the
 model sees, below), `--rules-dir DIR` (your own rules instead of the pack). Responses are cached on disk by
-model, effort, prompt version and prompt text, so reruns are free.
+model, effort, prompt version and prompt text, so reruns are free. Every option, and the environment variables that
+change the defaults (`SMARTGREP_STATE_DIR`, `SMARTGREP_MODEL`, `SMARTGREP_EFFORT`), are in [docs/cli.md](docs/cli.md).
+
+## Documentation
+
+| | |
+|---|---|
+| [docs/cli.md](docs/cli.md) | Every command, option, environment variable and exit code |
+| [docs/output-formats.md](docs/output-formats.md) | What each output file contains, field by field, and how to read it from a script |
+| [docs/architecture.md](docs/architecture.md) | How the pipeline fits together, where state lives, and what to keep true when changing the code |
+| [benchmarks/README.md](benchmarks/README.md) | The evaluation case format and how to write labels |
 
 ## How the triage works
 
@@ -169,6 +183,8 @@ claim: the code and the labels have one author, and IRIS's manual check of real 
   "research, testing & benchmarking". It is fetched on demand and never bundled; read its LICENSE before commercial use.
 
 ## Development
+
+How the code is laid out, and what to keep true when changing it, is in [docs/architecture.md](docs/architecture.md).
 
 ```bash
 uv run pytest                                  # 369 tests: 13 run real opengrep (skipped without it), 1 needs the rule pack, 2 live tests are opt-in

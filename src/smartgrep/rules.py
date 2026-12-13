@@ -43,10 +43,11 @@ LICENSE_NOTICE = (
 
 
 class RulesError(RuntimeError):
-    pass
+    """The rule pack could not be fetched, checked out or staged. Reported without a traceback."""
 
 
 def _git(args: list[str], *, cwd: Path | None = None) -> str:
+    """Run git and return its stripped stdout. A missing git or a non-zero exit raises `RulesError`."""
     try:
         proc = subprocess.run(
             ["git", *args], cwd=cwd, capture_output=True, text=True, check=False
@@ -75,7 +76,12 @@ def sync_rules(
     commit: str = RULES_COMMIT,
     log: Callable[[str], None] = lambda _m: None,
 ) -> Path:
-    """Ensure `dest` holds opengrep-rules at `commit`. Idempotent."""
+    """Ensure `dest` holds opengrep-rules at `commit`. Idempotent.
+
+    Only that one commit is fetched (depth 1), so the download is a single snapshot of the rules.
+    An existing non-empty directory that is not a git checkout is never overwritten. `log`
+    receives progress messages and, after a fetch, the license notice.
+    """
     if checkout_head(dest) == commit:
         return dest
     if dest.exists() and any(dest.iterdir()) and not (dest / ".git").exists():
@@ -108,6 +114,7 @@ def select_rule_dirs(root: Path, rulesets: set[str]) -> list[Path]:
 # (`python.lang.security.audit.foo`) before the scan, which also makes ids stable across
 # machines and engine modes.
 
+# Part of the marker that says a staged tree is current: bump it when the staging itself changes.
 STAGE_VERSION = "1"
 
 
@@ -122,6 +129,7 @@ def unique_id(src_root: Path, file: Path, rule_id: str) -> str:
 
 
 def _plain_or_quoted(value: str) -> str:
+    """`value` as a YAML scalar: bare if it reads back unchanged, else JSON-quoted (valid YAML)."""
     return value if yaml.safe_load(value) == value else json.dumps(value)
 
 
@@ -151,8 +159,10 @@ def rewrite_ids(text: str, new_id: Callable[[str], str]) -> tuple[str, int, bool
                 new = new_id(v.value)
                 if new != v.value:
                     edits.append((v.start_mark.index, v.end_mark.index, new, v.value))
+    # Apply from the end of the file backwards so the offsets of the remaining edits stay valid.
     for start, end, new, old in sorted(edits, reverse=True):
         try:
+            # The offsets must delimit exactly the scalar being replaced; if not, leave the file alone.
             if yaml.safe_load(text[start:end]) != old:
                 return text, 0, False
         except yaml.YAMLError:
@@ -162,6 +172,8 @@ def rewrite_ids(text: str, new_id: Callable[[str], str]) -> tuple[str, int, bool
 
 
 def _slug(path: Path) -> str:
+    """A directory name for a staged source: its own name plus a hash of its full path, so two
+    sources with the same name (``rules/``, ``rules/``) never share a staging directory."""
     digest = hashlib.sha1(str(path).encode()).hexdigest()[:8]
     return f"{path.name}-{digest}"
 
@@ -173,6 +185,9 @@ def stage_rules(
 
     `key` identifies the content (the pack commit, or a hash for custom rules), so a staged tree
     is built once and reused. Test fixtures (``*.test.yaml``) are not rules and are skipped.
+
+    A source is a directory (its layout is kept) or a single rule file. A marker file is written
+    last, so a copy that was interrupted is redone instead of being trusted.
     """
     staged: list[Path] = []
     for src in sources:
@@ -184,6 +199,7 @@ def stage_rules(
         target = dest_root / key / _slug(src)
         marker = target / ".staged"
         stamp = f"{STAGE_VERSION}|{key}|{src}"
+        # Already staged for this version, content key and source: reuse it.
         if marker.exists() and marker.read_text() == stamp:
             staged.append(target if src.is_dir() else target)
             continue
@@ -193,6 +209,8 @@ def stage_rules(
         seen: set[str] = set()  # per source, so the result does not depend on the other sources
 
         def unique(rid: str, f: Path) -> str:
+            """The final id for rule `rid` of file `f`: registry-style, and suffixed ``-2``, ``-3``, ...
+            if that id was already used in this source."""
             new = unique_id(base, f, rid) if src.is_dir() else rid
             candidate, n = new, 1
             while candidate in seen:  # a few upstream files repeat an id inside one file

@@ -21,21 +21,28 @@ from .models import Finding, Scope, Span, Step
 
 # Never scan our own output or cache if they live inside the target.
 _ALWAYS_EXCLUDE = ("smartgrep-out", ".smartgrep")
+# Finds ``CWE-78`` inside the longer strings rules use, e.g. ``CWE-78: Improper Neutralization ...``.
 _CWE_RE = re.compile(r"CWE-(\d+)", re.IGNORECASE)
 
 
 class ScanError(RuntimeError):
-    pass
+    """Opengrep is missing, produced no usable output, or scanned nothing. Reported without a traceback."""
 
 
 @dataclass
 class ScanResult:
+    """Parsed output of one opengrep run: its findings, its per-file errors and the raw JSON."""
+
     findings: list[Finding]
     errors: list[dict[str, Any]] = field(default_factory=list)
     raw: dict[str, Any] = field(default_factory=dict)
 
 
 def find_opengrep(binary: str | None = None) -> str:
+    """Path of the opengrep executable: `binary` if given, else ``opengrep`` from PATH.
+
+    Raises `ScanError` if it cannot be found.
+    """
     found = shutil.which(binary or "opengrep")
     if not found:
         raise ScanError(
@@ -46,6 +53,7 @@ def find_opengrep(binary: str | None = None) -> str:
 
 
 def opengrep_version(binary: str) -> str:
+    """First line of ``opengrep --version`` (it goes into the report), or ``"unknown"`` if it cannot be run."""
     try:
         proc = subprocess.run([binary, "--version"], capture_output=True, text=True, check=False)
     except OSError:
@@ -74,6 +82,8 @@ def git_ignored_patterns(root: Path, *, limit: int = 2000) -> list[str]:
     entries = [e for e in proc.stdout.decode("utf-8", "surrogateescape").split("\0") if e]
     if len(entries) > limit:
         return []
+    # Anchor each entry to `root` with a leading "/" and escape characters that gitignore syntax
+    # treats as special, so a file literally named "a*b" is not turned into a glob.
     return ["/" + re.sub(r"([\\\[\]*?!#])", r"\\\1", e) for e in entries]
 
 
@@ -87,6 +97,13 @@ def build_command(
     includes: Iterable[str] = (),
     taint_intrafile: bool = True,
 ) -> list[str]:
+    """The argument list for one ``opengrep scan``.
+
+    ``--json`` with ``--output-enclosing-context`` gives each match the function or class around
+    it, and ``--dataflow-traces`` its taint path. ``--taint-intrafile`` lets taint flow through
+    the functions of one file. ``--disable-version-check`` skips a network call and ``-q`` keeps
+    the run quiet. `target_arg` is relative to the directory opengrep is run in (`run_opengrep`).
+    """
     # --experimental is required for --output-enclosing-context. With it, opengrep resolves
     # ignore rules relative to the enclosing *git* root, and when the scan path sits under a
     # default-ignored directory such as tests/, it silently scans nothing. Pinning the project
@@ -121,12 +138,17 @@ def run_opengrep(
     includes: Iterable[str] = (),
     taint_intrafile: bool = True,
 ) -> dict[str, Any]:
-    """Run opengrep from inside `target` so that reported paths are target-relative."""
+    """Run opengrep from inside `target` so that reported paths are target-relative.
+
+    Returns opengrep's parsed JSON. The exit status is not checked: the JSON is the result, and
+    only a run that printed none (a crash, an invalid rule file) raises `ScanError`.
+    """
     exe = find_opengrep(binary)
     if target.is_dir():
         cwd, arg = target, "."
     else:
         cwd, arg = target.parent, target.name
+    # Pinning the project root (see build_command) turns off .gitignore handling; put it back.
     cmd = build_command(
         exe, rule_dirs, arg, project_root=cwd,
         excludes=[*git_ignored_patterns(cwd), *excludes], includes=includes, taint_intrafile=taint_intrafile,
@@ -140,6 +162,7 @@ def run_opengrep(
 
 
 def scanned_file_count(raw: dict[str, Any]) -> int:
+    """How many files opengrep says it scanned. 0 means nothing was looked at, not that the code is clean."""
     return len(raw.get("paths", {}).get("scanned", []))
 
 
@@ -147,11 +170,16 @@ def scanned_file_count(raw: dict[str, Any]) -> int:
 
 
 def normalize_path(path: str) -> str:
+    """Forward slashes and no leading ``./``, so paths from opengrep, git and benchmark labels compare equal."""
     p = Path(path).as_posix()
     return p[2:] if p.startswith("./") else p
 
 
 def normalize_rule_id(check_id: str, prefixes: Sequence[str]) -> str:
+    """`check_id` without the first of `prefixes` it starts with.
+
+    Lets a caller strip a machine-specific prefix that the default engine puts in front of rule ids.
+    """
     for prefix in prefixes:
         if prefix and check_id.startswith(prefix):
             return check_id[len(prefix):]
@@ -179,6 +207,7 @@ def normalize_cwe(value: Any) -> str:
 
 
 def _as_tuple(value: Any) -> tuple[str, ...]:
+    """A metadata value that is missing, one string or a list, as a tuple of strings."""
     if not value:
         return ()
     if isinstance(value, str):
@@ -187,6 +216,7 @@ def _as_tuple(value: Any) -> tuple[str, ...]:
 
 
 def _span(loc: dict[str, Any]) -> Span:
+    """A `Span` from opengrep's ``{"path": ..., "start": {"line", "col"}, "end": {...}}`` location."""
     start, end = loc["start"], loc["end"]
     return Span(
         normalize_path(loc["path"]),
@@ -196,6 +226,7 @@ def _span(loc: dict[str, Any]) -> Span:
 
 
 def _var_steps(variables: Iterable[dict[str, Any]]) -> list[Step]:
+    """``var`` steps from opengrep's intermediate variables, each ``{"location": ..., "content": name}``."""
     return [Step("var", _span(v["location"]), v.get("content", "")) for v in variables]
 
 
@@ -221,7 +252,10 @@ def _walk(node: Any, *, side: str) -> list[Step]:
 
 
 def linearize_trace(trace: dict[str, Any] | None) -> tuple[Step, ...]:
-    """Ordered steps source -> ... -> sink, or () if there is no (or an unreadable) trace."""
+    """Ordered steps source -> ... -> sink, or () if there is no (or an unreadable) trace.
+
+    An unreadable trace is not an error: the finding is then treated as a plain pattern match.
+    """
     if not trace or not trace.get("taint_source") or not trace.get("taint_sink"):
         return ()
     try:
@@ -236,6 +270,7 @@ def linearize_trace(trace: dict[str, Any] | None) -> tuple[Step, ...]:
 
 
 def _scopes(raw: Any, path: str) -> tuple[Scope, ...]:
+    """Scopes from a match's ``enclosing_context`` list; entries that are not well formed are skipped."""
     out: list[Scope] = []
     for item in raw or []:
         try:
@@ -264,6 +299,12 @@ def _bindings(raw: Any, path: str) -> dict[str, tuple[str, Span]]:
 
 
 def parse_results(raw: dict[str, Any], *, id_prefixes: Sequence[str] = ()) -> list[Finding]:
+    """The `Finding`s in opengrep's JSON, one per entry of ``results``, in the order opengrep gave them.
+
+    A logged-out engine prints the placeholder ``requires login`` in place of a match's
+    ``fingerprint`` and source ``lines``. Both are then treated as missing, and `Finding.uid` falls
+    back to a hash of the rule, the location and the matched text, so findings stay distinguishable.
+    """
     findings: list[Finding] = []
     for r in raw.get("results", []):
         extra = r.get("extra", {})

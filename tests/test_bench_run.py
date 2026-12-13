@@ -1,3 +1,10 @@
+"""Tests for `smartgrep.bench.runner` and the ``eval`` command: running a sweep against saved scans,
+the plan and the call limit, repeats, the scan cache, and the command line around it.
+
+Offline: the scanner returns the saved scans of the ``stitch`` fixture and the model is a `FakeLLM`.
+The one test marked ``opengrep`` runs the shipped stitch case with the real binary.
+"""
+
 from __future__ import annotations
 
 import copy
@@ -21,7 +28,7 @@ from conftest import (
     DEFAULT_REPLY, SAVED_STITCH_BRIDGE, SAVED_STITCH_SCAN, STITCH, FakeLLM, edge_reply,
 )
 
-STARTER = Path(__file__).parent.parent / "benchmarks" / "starter"
+STARTER = Path(__file__).parent.parent / "benchmarks" / "starter"  # the benchmark that ships with the repository
 
 # What a careful reviewer would say about the stitch fixture's five sites.
 SCRIPT = {
@@ -32,6 +39,11 @@ SCRIPT = {
 
 
 def write_case(tmp_path: Path) -> Path:
+    """Write a ``case.json`` that labels the ``stitch`` fixture; returns the file.
+
+    One vulnerability (``ping``, which the stitched join and the callee's own pattern finding both
+    match) and two decoys, which are what `SCRIPT` expects a careful reviewer to dismiss.
+    """
     d = tmp_path / "bench"
     d.mkdir(exist_ok=True)
     (d / "case.json").write_text(json.dumps({
@@ -50,6 +62,9 @@ def write_case(tmp_path: Path) -> Path:
 
 
 def saved_scanner(calls: list | None = None):
+    """A scanner for `run_benchmark` that returns the saved scans of the ``stitch`` fixture instead of
+    running opengrep. The bridge scan is included only when stitching is wanted; `calls`, if given,
+    collects ``(case id, need_stitch)`` for each request."""
     raw = json.loads(SAVED_STITCH_SCAN.read_text())
     bridge = json.loads(SAVED_STITCH_BRIDGE.read_text())
 
@@ -66,10 +81,13 @@ def saved_scanner(calls: list | None = None):
 
 @pytest.fixture
 def benchmark(tmp_path):
+    """The benchmark loaded from `write_case`."""
     return load_benchmark(write_case(tmp_path))
 
 
 def run(benchmark, configs=None, *, llm=None, factory=None, **kw):
+    """Run `benchmark` with the saved scanner and one `llm` (or a `factory` of them); other keywords
+    go to `run_benchmark`."""
     return run_benchmark(
         benchmark, configs or [EvalConfig()], scanner=kw.pop("scanner", saved_scanner()),
         llm_factory=factory or ((lambda config, salt: llm) if llm else None), **kw,
@@ -264,6 +282,9 @@ def test_a_site_that_fails_is_counted_as_not_dismissed_and_reported(benchmark):
 
 @pytest.fixture
 def counting_scan(monkeypatch):
+    """Replace the scan, the rule lookup and the version lookup in `runner` with fakes, so that no
+    opengrep is needed. The returned list collects the `ScanSettings` of every scan that actually
+    runs; a cache hit adds nothing."""
     calls = []
 
     def fake_scan(target, rules, settings, *, out_dir, binary=None, log=None):
@@ -348,6 +369,8 @@ def test_the_scan_depends_on_the_scope_and_the_files_selected(benchmark, tmp_pat
 
 @pytest.fixture
 def fake_cli(monkeypatch):
+    """Make the ``eval`` command use the saved scans and a scripted model instead of opengrep and the
+    API. A dummy API key is set so that the key check passes; nothing reaches the network."""
     llm = FakeLLM(SCRIPT)
     monkeypatch.setattr(cli, "AnthropicLLM", lambda *a, **k: llm)
     monkeypatch.setattr(cli, "make_scanner", lambda **kw: saved_scanner())
@@ -356,6 +379,8 @@ def fake_cli(monkeypatch):
 
 
 def evaluate(tmp_path, *extra, case=None):
+    """Run ``smartgrep eval`` on `case` (by default `write_case`'s) with the `extra` options; returns
+    the exit status and the output directory."""
     case = case or write_case(tmp_path)
     out = tmp_path / "out"
     return cli.main(["eval", str(case), "--out", str(out), "--state-dir", str(tmp_path / "state"), "-q", *extra]), out

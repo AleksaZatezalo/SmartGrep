@@ -28,7 +28,7 @@ from .scanner import (
 )
 from .stitch import stitch
 
-Log = Callable[[str], None]
+Log = Callable[[str], None]  # receives one human-readable progress line
 
 
 class PipelineError(Exception):
@@ -39,14 +39,14 @@ class PipelineError(Exception):
 class ScanSettings:
     """What to look for. Everything here changes the scan or the set of findings; none of it is an LLM setting."""
 
-    categories: frozenset[str] | None = frozenset({"security"})
-    min_severity: str | None = None
+    categories: frozenset[str] | None = frozenset({"security"})  # rule categories to keep; None keeps all
+    min_severity: str | None = None  # findings below this severity are dropped
     cwes: frozenset[str] | None = None  # e.g. {"CWE-78"}; None means every weakness
-    prefilter: bool = True
-    stitch: bool = True
-    taint_intrafile: bool = True
-    excludes: tuple[str, ...] = ()
-    includes: tuple[str, ...] = ()
+    prefilter: bool = True  # mark findings in test, vendored and minified files as skipped
+    stitch: bool = True  # look for taint paths that cross files
+    taint_intrafile: bool = True  # opengrep's intra-file inter-procedural taint analysis
+    excludes: tuple[str, ...] = ()  # patterns for opengrep's --exclude
+    includes: tuple[str, ...] = ()  # patterns for opengrep's --include
 
 
 def parse_categories(values: Sequence[str] | None) -> frozenset[str] | None:
@@ -56,7 +56,10 @@ def parse_categories(values: Sequence[str] | None) -> frozenset[str] | None:
 
 
 def parse_cwes(values: Sequence[str] | None) -> frozenset[str] | None:
-    """``--cwe`` values to a set, ``None`` meaning no restriction."""
+    """``--cwe`` values to a set, ``None`` meaning no restriction.
+
+    Raises `PipelineError` for a value that is not a CWE id.
+    """
     try:
         return frozenset(normalize_cwe(v) for v in values) if values else None
     except ValueError as exc:
@@ -67,6 +70,7 @@ def parse_cwes(values: Sequence[str] | None) -> frozenset[str] | None:
 
 
 def rules_checkout(state: Path) -> Path:
+    """Where the opengrep-rules checkout lives inside the state directory."""
     return state / "rules" / "opengrep-rules"
 
 
@@ -83,10 +87,12 @@ def content_key(dirs: Sequence[Path]) -> str:
 
 @dataclass
 class RuleSet:
+    """The rules chosen for a scan, as authored and as staged (`rules.stage_rules`)."""
+
     source_dirs: list[Path]  # the rule files as authored (the stitcher reads taint rules from here)
     staged_dirs: list[Path]  # copies with unique ids, which is what opengrep is given
-    meta: dict[str, Any]
-    key: str
+    meta: dict[str, Any]  # where the rules came from; ``description`` is the line the reports show
+    key: str  # identifies the content (pack commit or hash of custom files); part of the scan cache key
 
 
 def resolve_rules(
@@ -97,7 +103,12 @@ def resolve_rules(
     state: Path,
     log: Log = lambda _m: None,
 ) -> RuleSet:
-    """Pick the rules for `target` (custom directories, or the pinned opengrep-rules) and stage them."""
+    """Pick the rules for `target` (custom directories, or the pinned opengrep-rules) and stage them.
+
+    Custom `rules_dirs` are used as given. Otherwise the pack is fetched into `state` if it is not
+    there yet, and the directories to use are `langs` if given, else those detected from `target`.
+    Raises `PipelineError` if a custom directory is missing or no pack directory matches.
+    """
     if rules_dirs:
         dirs = [Path(d).resolve() for d in rules_dirs]
         missing = [str(d) for d in dirs if not d.exists()]
@@ -129,18 +140,20 @@ def resolve_rules(
 class Scanned:
     """The result of the slow part: raw opengrep output, plain data that can be cached as JSON."""
 
-    raw: dict[str, Any]
+    raw: dict[str, Any]  # opengrep's JSON for the scan
     bridge: dict[str, Any] | None = None  # raw output of the bridge scan, if stitching ran
-    stitch_info: dict[str, Any] = field(default_factory=dict)
-    opengrep: str = "unknown"
-    rules_meta: dict[str, Any] = field(default_factory=dict)
+    stitch_info: dict[str, Any] = field(default_factory=dict)  # counters from `stitch.stitch`
+    opengrep: str = "unknown"  # opengrep's version
+    rules_meta: dict[str, Any] = field(default_factory=dict)  # `RuleSet.meta`
 
 
 def scan_root(target: Path) -> Path:
+    """The directory that reported paths are relative to: the target, or the folder of a single file."""
     return target if target.is_dir() else target.parent
 
 
 def _in_scope(findings: Sequence[Finding], settings: ScanSettings) -> list[Finding]:
+    """The findings that pass the category, severity and CWE scope; only these are stitched."""
     return [f for f in findings if not scope_drop_reason(f, settings.categories, settings.min_severity, settings.cwes)]
 
 
@@ -155,7 +168,8 @@ def scan(
 ) -> Scanned:
     """Run opengrep, and the bridge scan for stitching if `settings.stitch`.
 
-    `out_dir` receives the generated bridge rules and the raw bridge output.
+    `out_dir` receives the generated bridge rules and the raw bridge output. Raises `ScanError` if
+    opengrep scanned no file although `target` has source files.
     """
     raw = run_opengrep(
         target, rules.staged_dirs, binary=binary, excludes=settings.excludes, includes=settings.includes,
@@ -200,12 +214,17 @@ def assemble_findings(scanned: Scanned, settings: ScanSettings, *, target: Path)
 def make_sites(
     findings: Sequence[Finding], target: Path, settings: ScanSettings, context: ContextOptions = ContextOptions()
 ) -> tuple[list[Site], dict[str, int]]:
-    """Group into paths, apply the prefilter, and build each pending site's prompt."""
+    """Group into paths, apply the prefilter, and build each pending site's prompt.
+
+    Returns the sites in priority order and the counts of findings dropped by the scope filters.
+    """
     sites, dropped = build_sites(
         list(findings), categories=settings.categories, min_severity=settings.min_severity, cwes=settings.cwes,
         prefilter=settings.prefilter,
     )
     reader = SourceReader(scan_root(target))
+    # Function and class ranges from every finding, so an excerpt for one site can use the
+    # signatures and stop at the edges of functions that only other sites flagged.
     known_scopes = list(dict.fromkeys(sc for f in findings for sc in f.scopes))
     for site in sites:
         if site.status == "pending":

@@ -21,7 +21,7 @@ from typing import Any, Iterable, Protocol
 
 from .prompts import ANSWERS, CONFIDENCES, PROMPT_VERSION, SYSTEM_PROMPT, VERDICT_SCHEMA, VERDICTS
 
-EFFORTS = ("low", "medium", "high", "xhigh", "max")
+EFFORTS = ("low", "medium", "high", "xhigh", "max")  # the values of ``output_config.effort`` (``--effort``)
 DEFAULT_MODEL = "claude-sonnet-5-5"
 
 
@@ -35,14 +35,22 @@ class FatalLLMError(LLMError):
 
 @dataclass
 class Usage:
-    calls: int = 0
-    cache_hits: int = 0
+    """Counters for what a run spent: requests, answers replayed from the cache, and tokens.
+
+    Two kinds of caching are counted and must not be confused. `cache_hits` are answers this tool
+    replayed from its own on-disk response cache (`CachedLLM`), with no request made. The two
+    ``cache_*_tokens`` are the API's own prompt-caching counts for requests that were made.
+    """
+
+    calls: int = 0  # requests made to the API
+    cache_hits: int = 0  # answers replayed from the on-disk response cache
     input_tokens: int = 0
-    output_tokens: int = 0
-    cache_read_tokens: int = 0
-    cache_write_tokens: int = 0
+    output_tokens: int = 0  # thinking tokens included
+    cache_read_tokens: int = 0  # API prompt caching: input tokens served from its cache
+    cache_write_tokens: int = 0  # API prompt caching: input tokens written to its cache
 
     def add(self, other: "Usage") -> None:
+        """Add the counters of `other` to this one."""
         self.calls += other.calls
         self.cache_hits += other.cache_hits
         self.input_tokens += other.input_tokens
@@ -51,6 +59,7 @@ class Usage:
         self.cache_write_tokens += other.cache_write_tokens
 
     def to_dict(self) -> dict[str, int]:
+        """The counters as a plain dict, which is how they are stored in reports and cache entries."""
         return dict(self.__dict__)
 
 
@@ -58,7 +67,10 @@ class Usage:
 class LLMResponse:
     """`usage` is what this call spent. `recorded` is what producing the answer cost when it was
     generated: the same for a fresh call, the original spend for a cache hit. Cost comparisons
-    between configurations use `recorded`, so they stay the same when a run is replayed."""
+    between configurations use `recorded`, so they stay the same when a run is replayed.
+
+    `data` is the validated reply (see `validate_assessment`) and `model` the model that gave it.
+    """
 
     data: dict[str, Any]
     model: str
@@ -68,20 +80,35 @@ class LLMResponse:
 
 
 class LLM(Protocol):
+    """What triage needs from a model client.
+
+    `AnthropicLLM` and `CachedLLM` implement it, and so do the fakes the tests use.
+    """
+
     model: str
 
     def fingerprint(self) -> str:
         """Everything about the configuration (besides the prompt) that changes the answer."""
         ...
 
-    def assess(self, system: str, user: str) -> LLMResponse: ...
+    def assess(self, system: str, user: str) -> LLMResponse:
+        """Send `user` under the `system` prompt and return the validated reply.
+
+        Raises `LLMError` when this request fails, and `FatalLLMError` when every later one would too.
+        """
+        ...
 
 
 # ------------------------------------------------------------------------ validation
 
 
 def validate_assessment(data: Any) -> dict[str, Any]:
-    """Check a model reply against VERDICT_SCHEMA and normalize enum casing."""
+    """Check a model reply against VERDICT_SCHEMA and normalize enum casing.
+
+    Returns a copy of `data` in which ``verdict``, ``confidence`` and the edge answers are stripped
+    and lower-cased. Raises `LLMError` for the first problem found (a missing field, a value that is
+    not allowed, a wrong type).
+    """
     if not isinstance(data, dict):
         raise LLMError(f"expected a JSON object, got {type(data).__name__}")
     missing = [k for k in VERDICT_SCHEMA["required"] if k not in data]
@@ -99,6 +126,7 @@ def validate_assessment(data: Any) -> dict[str, Any]:
     if not isinstance(out["explanation"], str):
         raise LLMError("explanation must be a string")
     step = out["neutralized_at_step"]
+    # bool is a subclass of int in Python, so True would otherwise pass as a step number.
     if isinstance(step, bool) or not isinstance(step, int) or step < 0:
         raise LLMError(f"neutralized_at_step must be a non-negative integer, got {step!r}")
     if not isinstance(out["edges"], list):
@@ -127,6 +155,15 @@ def validate_assessment(data: Any) -> dict[str, Any]:
 
 
 class AnthropicLLM:
+    """The Anthropic Messages API as an `LLM`: one structured-output request per site.
+
+    `effort` is how much the model thinks (one of `EFFORTS`) and `max_tokens` bounds the whole
+    reply, thinking included. `timeout` (seconds) and `max_retries` go to the SDK, which retries
+    transient failures with backoff before an error reaches `assess`. The credentials are the ones
+    the SDK reads from the environment. A ready-made `client` can be passed instead, which is how
+    the tests avoid the network.
+    """
+
     def __init__(
         self,
         model: str = DEFAULT_MODEL,
@@ -139,6 +176,7 @@ class AnthropicLLM:
     ):
         if effort not in EFFORTS:
             raise ValueError(f"effort must be one of {EFFORTS}, got {effort!r}")
+        # Imported here, not at the top: a dry run or an offline test never loads the SDK.
         import anthropic
 
         self._anthropic = anthropic
@@ -148,10 +186,21 @@ class AnthropicLLM:
         self.client = client or anthropic.Anthropic(timeout=timeout, max_retries=max_retries)
 
     def fingerprint(self) -> str:
+        """Everything besides the prompt that changes the answer: model, effort, prompt version, schema.
+
+        `CachedLLM` hashes this into its cache key.
+        """
         schema = json.dumps(VERDICT_SCHEMA, sort_keys=True)
         return f"{self.model}|{self.effort}|v{PROMPT_VERSION}|{schema}"
 
     def assess(self, system: str, user: str) -> LLMResponse:
+        """Ask the model for a verdict on `user`, as JSON that follows `VERDICT_SCHEMA`.
+
+        Failures are sorted by whether retrying could ever help. A rejected key, a missing
+        permission or an unknown model raises `FatalLLMError`: every later request would fail the
+        same way. Any other API error, a refusal, a reply cut off at ``max_tokens`` and a reply that
+        is not valid JSON or fails `validate_assessment` raise `LLMError`, which costs only that site.
+        """
         a = self._anthropic
         try:
             resp = self.client.messages.create(
@@ -182,6 +231,7 @@ class AnthropicLLM:
                 f"reply truncated at max_tokens={self.max_tokens}; raise --max-tokens "
                 "(thinking tokens count toward the limit)"
             )
+        # Only text blocks carry the JSON; any thinking blocks in the reply are skipped.
         text = "".join(b.text for b in resp.content if getattr(b, "type", None) == "text")
         try:
             data = validate_assessment(json.loads(text))
@@ -189,6 +239,7 @@ class AnthropicLLM:
             raise LLMError(f"reply was not valid JSON: {text[:200]!r}") from exc
 
         u = resp.usage
+        # A counter the API leaves out, or sends as None, counts as 0.
         usage = Usage(
             calls=1,
             input_tokens=getattr(u, "input_tokens", 0) or 0,
@@ -256,7 +307,15 @@ def _stored_usage(entry: dict[str, Any]) -> Usage:
 
 
 class CachedLLM:
-    """Wrap an LLM with an on-disk response cache (one JSON file per distinct request)."""
+    """Wrap an LLM with an on-disk response cache (one JSON file per distinct request).
+
+    An entry lives at ``<cache_dir>/<first two hex digits of the key>/<key>.json`` and holds the
+    model, what producing the answer cost, and the reply. The key is a SHA-256 over the wrapped
+    client's `fingerprint`, the salt, the system prompt and the user prompt, so a different model,
+    effort, prompt version, schema or prompt never reuses an answer. An entry that cannot be read,
+    or no longer validates, counts as a miss and is overwritten. With ``enabled=False`` the cache is
+    not read (``--refresh``) but new answers are still stored.
+    """
 
     def __init__(self, inner: LLM, cache_dir: Path, *, enabled: bool = True, salt: str = ""):
         """`salt` namespaces the cache: repeated runs that must each sample the model afresh (to
@@ -268,9 +327,11 @@ class CachedLLM:
         self.salt = salt
 
     def fingerprint(self) -> str:
+        """The wrapped client's fingerprint: a cache adds nothing that changes an answer."""
         return self.inner.fingerprint()
 
     def _key(self, system: str, user: str) -> str:
+        """SHA-256 over the fingerprint, the salt (if any), the system prompt and the user prompt."""
         parts = [self.inner.fingerprint(), system, user]
         if self.salt:
             parts.insert(1, self.salt)
@@ -278,6 +339,7 @@ class CachedLLM:
         return hashlib.sha256(blob.encode()).hexdigest()
 
     def _path(self, key: str) -> Path:
+        """Where the entry for `key` lives, in a subdirectory named by its first two hex digits."""
         return self.cache_dir / key[:2] / f"{key}.json"
 
     def is_cached(self, system: str, user: str) -> bool:
@@ -285,6 +347,10 @@ class CachedLLM:
         return self.enabled and self._path(self._key(system, user)).exists()
 
     def assess(self, system: str, user: str) -> LLMResponse:
+        """The cached answer if there is a valid one, else the wrapped client's (which is then stored).
+
+        A cache hit reports ``Usage(cache_hits=1)`` as `usage`, and the original spend as `recorded`.
+        """
         key = self._key(system, user)
         path = self._path(key)
         if self.enabled and path.exists():
@@ -305,6 +371,11 @@ class CachedLLM:
         return resp
 
     def _store(self, path: Path, resp: LLMResponse) -> None:
+        """Write an entry atomically: to a temporary file in the same directory, then renamed into place.
+
+        Triage runs several worker threads, so a reader must never see half a file. A failed write is
+        ignored; the only cost is asking the same question again next time.
+        """
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = json.dumps(
             {"model": resp.model, "usage": resp.usage.to_dict(), "data": resp.data},

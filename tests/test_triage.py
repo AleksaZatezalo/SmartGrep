@@ -1,3 +1,7 @@
+"""Tests for `smartgrep.triage`: reconciling verdicts with the model's own evidence, running sites
+(caching, concurrency, errors, aborts) and propagating a harmless source to the other paths from it.
+"""
+
 from __future__ import annotations
 
 import json
@@ -14,28 +18,33 @@ from conftest import (
 
 
 def path_site(prompt="site", src=("a.py", 5), sink=("a.py", 9), **kw):
+    """A pending path site from `src` to `sink`, with `prompt`. The rule id differs per sink, so sites do not merge."""
     s = make_site(make_path_finding(src=src, sink=sink, rule=f"r-{sink[0]}-{sink[1]}"), **kw)
     s.prompt = prompt
     return s
 
 
 def pattern_site(prompt="pattern", line=20):
+    """A pending pattern site (no path) at b.py:`line`."""
     s = make_site(make_finding(path="b.py", line=line, rule=f"p{line}"))
     s.prompt = prompt
     return s
 
 
 def stitched_site(prompt="stitched"):
+    """A pending stitched site, which has one call edge."""
     s = make_site(make_stitched_finding())
     s.prompt = prompt
     return s
 
 
 def assessment(verdict="true_positive", confidence="high", step=0, edges=()):
+    """An `Assessment` to feed `reconcile`; `step` is the neutralizing step it names (0 for none)."""
     return Assessment(verdict, confidence, "because", neutralized_at_step=step, edges=list(edges))
 
 
 def ea(edge=1, resolves="yes", reachable="yes", preserved="yes"):
+    """An `EdgeAssessment` for edge number `edge`."""
     return EdgeAssessment(edge, resolves, reachable, preserved, "n")
 
 
@@ -197,6 +206,7 @@ def test_a_fatal_error_stops_the_run_and_marks_the_rest_not_triaged():
 
 
 def _fp(source_fp=True):
+    """A scripted reply that dismisses a path. With `source_fp` it blames the taint source."""
     return {"verdict": "false_positive", "source_is_false_positive": source_fp, "confidence": "high", "explanation": "the source is config"}
 
 

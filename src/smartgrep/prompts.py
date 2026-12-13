@@ -14,6 +14,8 @@ from __future__ import annotations
 
 PROMPT_VERSION = "2"
 
+# Sent as the system prompt of every request, and part of the cache key. After changing its
+# wording (or the schema below), bump PROMPT_VERSION.
 SYSTEM_PROMPT = """\
 You are a senior application-security engineer triaging findings from a static analysis tool \
 (opengrep / Semgrep-style rules). Static analysis over-approximates: many findings are false \
@@ -83,8 +85,10 @@ harmless in this context (false if you are unsure). "confidence" is how sure you
 verdict.\
 """
 
+# The three-way answer given to each question about a call edge.
 _YES_NO_UNSURE = {"type": "string", "enum": ["yes", "no", "unsure"]}
 
+# One entry per call edge of a stitched path: three answers and a note of evidence.
 EDGE_SCHEMA: dict = {
     "type": "object",
     "properties": {
@@ -139,12 +143,16 @@ VERDICT_SCHEMA: dict = {
     "additionalProperties": False,
 }
 
+# The values the schema allows. `llm.validate_assessment` checks them again on every reply,
+# fresh or read back from the cache.
 VERDICTS = ("true_positive", "false_positive", "uncertain")
 CONFIDENCES = ("high", "medium", "low")
 ANSWERS = ("yes", "no", "unsure")
 
 # Language-neutral guidance per CWE, keyed by number. Hints narrow what "safe" means for the
-# vulnerability class; rule messages already carry rule-specific detail.
+# vulnerability class; rule messages already carry rule-specific detail. `cwe_hint` looks a hint
+# up for the site's CWE and `context.build_prompt` adds it to the prompt. To cover another
+# weakness, add an entry here and bump PROMPT_VERSION.
 CWE_HINTS: dict[str, str] = {
     "22": (
         "Path traversal: check whether '..' segments or absolute paths in the untrusted value "
@@ -218,7 +226,7 @@ CWE_HINTS: dict[str, str] = {
 
 
 def cwe_hint(cwe: str | None) -> str | None:
-    """Hint for a CWE id such as ``CWE-78``, or None."""
+    """Hint for a CWE id such as ``CWE-78``, or None if the id is missing or has no hint."""
     if not cwe:
         return None
     return CWE_HINTS.get(cwe.split("-")[-1])

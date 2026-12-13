@@ -1,3 +1,10 @@
+"""Tests for `smartgrep.scanner`: flattening opengrep's taint trace, parsing its JSON into findings,
+and building the command line.
+
+Most tests parse hand-made JSON or the saved scans of the fixtures. The ones marked ``opengrep``
+run the real binary.
+"""
+
 from __future__ import annotations
 
 import shutil
@@ -15,14 +22,17 @@ from conftest import PYCMDI
 
 
 def loc(line: int, path: str = "a.py") -> dict:
+    """An opengrep location object covering columns 1 to 9 of one line."""
     return {"path": path, "start": {"line": line, "col": 1, "offset": 0}, "end": {"line": line, "col": 9, "offset": 8}}
 
 
 def var(line: int, name: str, path: str = "a.py") -> dict:
+    """An intermediate-variable entry of a taint trace."""
     return {"location": loc(line, path), "content": name}
 
 
 def kinds(steps) -> list[tuple[str, int]]:
+    """``(kind, line)`` of each step: the shape of a trace, for comparing."""
     return [(s.kind, s.span.line) for s in steps]
 
 

@@ -25,31 +25,45 @@ from .prompts import cwe_hint
 
 @dataclass(frozen=True)
 class ContextOptions:
-    context_lines: int = 5
+    """How much code and text goes into a prompt.
+
+    `context_lines` and `whole_function_lines` are the two a user tunes (``--context-lines`` and
+    ``--whole-function-lines``). The others are limits that keep a prompt a sensible size.
+    """
+
+    context_lines: int = 5  # lines of code shown above and below each marked line
     max_steps: int = 40  # distinct step locations that are listed and excerpted
     max_excerpt_lines: int = 80  # per file
-    max_line_chars: int = 220
-    max_rules: int = 5
-    max_message_chars: int = 400
-    max_mentions: int = 5
+    max_line_chars: int = 220  # a longer line is cut, with an ellipsis
+    max_rules: int = 5  # rule groups listed under "Flagged by"
+    max_message_chars: int = 400  # per rule message
+    max_mentions: int = 5  # lines listed per name when checking a stitched call edge
     # Deviation from IRIS (a fixed window): when the enclosing function is this short, show
     # all of it, so a guard well above a step is not cut off. 0 disables.
     whole_function_lines: int = 40
 
 
 class SourceReader:
-    """Reads files under `root`, refusing anything that resolves outside it."""
+    """Reads files under `root`, refusing anything that resolves outside it.
+
+    Paths are the target-relative ones opengrep reports. Each file is read once and remembered; one
+    that cannot be read is remembered as None. A path that leaves `root` (``..``, an absolute path,
+    a symlink) is refused, so a crafted or stale scan result cannot make the tool read files outside
+    the scanned tree and send them to the model.
+    """
 
     def __init__(self, root: Path):
         self.root = root.resolve()
         self._cache: dict[str, list[str] | None] = {}
 
     def lines(self, path: str) -> list[str] | None:
+        """The lines of `path` without their line endings, or None if it cannot be read."""
         if path not in self._cache:
             self._cache[path] = self._read(path)
         return self._cache[path]
 
     def _read(self, path: str) -> list[str] | None:
+        """Read one file, replacing undecodable bytes. None if it is missing or outside `root`."""
         try:
             full = (self.root / path).resolve()
             if not full.is_relative_to(self.root):
@@ -59,13 +73,18 @@ class SourceReader:
             return None
 
     def line(self, path: str, number: int) -> str | None:
+        """Line `number` (1-based) of `path`, or None if the file or the line does not exist."""
         lines = self.lines(path)
         if lines is None or not 1 <= number <= len(lines):
             return None
         return lines[number - 1]
 
     def mentions(self, path: str, name: str, *, skip_line: int | None = None, limit: int = 5) -> list[tuple[int, str]]:
-        """Lines of `path` that mention `name` as a whole word (imports, aliases, other calls)."""
+        """Lines of `path` that mention `name` as a whole word (imports, aliases, other calls).
+
+        Returns at most `limit` ``(line number, text)`` pairs, leaving out `skip_line`. ``$`` counts
+        as a word character, as in JavaScript and PHP identifiers.
+        """
         pattern = re.compile(r"(?<![\w$])" + re.escape(name) + r"(?![\w$])")
         out: list[tuple[int, str]] = []
         for number, text in enumerate(self.lines(path) or [], 1):
@@ -80,11 +99,13 @@ Mark = tuple[int, int, str]  # first line, last line, label
 
 
 def _clip(text: str, limit: int) -> str:
+    """`text` without trailing whitespace, cut to `limit` characters with a closing ellipsis."""
     text = text.rstrip()
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
 def _innermost(scopes: Sequence[Scope], kind: str, first: int, last: int) -> Scope | None:
+    """The smallest scope of `kind` that contains lines `first` to `last`."""
     best: Scope | None = None
     for sc in scopes:
         if sc.kind == kind and sc.start_line <= first and last <= sc.end_line:
@@ -94,11 +115,26 @@ def _innermost(scopes: Sequence[Scope], kind: str, first: int, last: int) -> Sco
 
 
 def _select(n: int, marks: Sequence[Mark], scopes: Sequence[Scope], ctx: int, whole: int) -> tuple[list[int], int]:
-    """Lines to show for the marks, and the last line any mark's function extends to."""
+    """Lines to show for the marks, and the last line any mark's function extends to.
+
+    `n` is the number of lines in the file, `ctx` the window around a mark and `whole` the length
+    up to which an enclosing function is shown in full. For each mark:
+
+    * Inside a function of at most `whole` lines, the whole function is shown.
+    * Otherwise a window of `ctx` lines either side, kept inside the function. With no known
+      function around the mark, the window is also stopped at the end of the nearest known
+      function above it and the start of the nearest one below, so it never runs into another.
+    * If the window starts below the function's first line, that signature line is added, and
+      likewise the enclosing class's first line, so the model can see where it is.
+
+    The second value is where the function ends (the end of the file if there is none), so the
+    caller can tell whether lines of that function were left out after the last one shown.
+    """
     wanted: set[int] = set()
     heads: set[int] = set()
     tail = 0
     for m_first, m_last, _ in marks:
+        # Clamp the mark into the file: a stale scan can point past its end.
         m_first = max(1, min(m_first, n))
         m_last = max(m_first, min(m_last, n))
         fn = _innermost(scopes, "function", m_first, m_last)
@@ -133,11 +169,17 @@ def render_excerpt(lines: Sequence[str], marks: Sequence[Mark], scopes: Sequence
     The enclosing class and function signature lines are included (as in IRIS) so the model
     knows where it is, with ``...`` for skipped lines. If the result would exceed the per-file
     budget the windows shrink step by step before anything is dropped.
+
+    Each line reads ``<number> | <code>``, and a marked line ends with ``<-- <label>``; a line that
+    belongs to several marks lists all their labels. A gap between shown lines, or after the last
+    one when the function goes on, is a bare ``...``.
     """
     n = len(lines)
     marks = sorted(marks)
     shown: list[int] = []
     tail = n
+    # Try the requested window; if the excerpt is over budget, give up whole functions, then shrink
+    # the window to 3, 2, 1 and 0 lines.
     for ctx, whole in (
         (opts.context_lines, opts.whole_function_lines), (opts.context_lines, 0), (3, 0), (2, 0), (1, 0), (0, 0),
     ):
@@ -145,6 +187,8 @@ def render_excerpt(lines: Sequence[str], marks: Sequence[Mark], scopes: Sequence
         if len(shown) <= opts.max_excerpt_lines:
             break
     else:
+        # Even the marked lines alone are over budget (the `for` found no setting that fits):
+        # keep the first of them.
         marked = sorted({ln for a, b, _ in marks for ln in range(max(1, a), min(n, b) + 1)})
         shown = marked[: opts.max_excerpt_lines]
 
@@ -165,12 +209,14 @@ def render_excerpt(lines: Sequence[str], marks: Sequence[Mark], scopes: Sequence
         tag = f"   <-- {' / '.join(labels[ln])}" if ln in labels else ""
         out.append(f"{ln:>{width}} | {text}{tag}")
         prev = ln
+    # Close with a gap marker if the function goes on after the last line shown (blank lines don't count).
     if shown and shown[-1] < tail and any(t.strip() for t in lines[shown[-1] : tail]):
         out.append(f"{'':>{width}}   ...")
     return "\n".join(out)
 
 
 def _fenced(text: str, lang: str) -> str:
+    """`text` in a markdown code fence, with enough backticks that `text` cannot close it early."""
     ticks = "```"
     while ticks in text:
         ticks += "`"
@@ -179,7 +225,10 @@ def _fenced(text: str, lang: str) -> str:
 
 # ------------------------------------------------------------------ steps of a path
 
+# How a step's role is written in the prompt (a plain variable is "FLOW").
 _KIND_NAME = {"source": "SOURCE", "sink": "SINK", "entry": "ENTRY", "call": "CALL", "var": "FLOW"}
+# When several steps share a line, the one with the highest priority names it. Steps of priority 3
+# and above survive thinning in `display_steps`: they carry the path's structure.
 _PRIORITY = {"source": 5, "sink": 5, "entry": 4, "call": 3, "var": 1}
 
 
@@ -187,11 +236,11 @@ _PRIORITY = {"source": 5, "sink": 5, "entry": 4, "call": 3, "var": 1}
 class Shown:
     """One displayed step: every original step on the same line collapses into it."""
 
-    n: int
+    n: int  # its number in the prompt, from 1
     kind: str  # the strongest role on the line; `kinds` has all of them
     span: Span
     text: str
-    indices: list[int]
+    indices: list[int]  # positions in `Site.steps` of the steps merged into this one
     kinds: list[str]
 
     @property
@@ -207,6 +256,7 @@ def display_steps(steps: Sequence[Step], limit: int) -> tuple[list[Shown], dict[
     Over the limit, sources, sinks, calls and entries are always kept (they carry the path's
     structure and the sanitizers hide in calls); the rest are thinned evenly.
     """
+    # One display step per (file, line), in the order the path first reaches it.
     groups: dict[tuple[str, int], Shown] = {}
     for i, s in enumerate(steps):
         key = (s.span.path, s.span.line)
@@ -226,6 +276,7 @@ def display_steps(steps: Sequence[Step], limit: int) -> tuple[list[Shown], dict[
         room = max(0, limit - len(must))
         keep = {id(g) for g in must}
         if room and rest:
+            # Pick `room` of the plain flow steps at an even stride along the path.
             stride = len(rest) / room
             keep |= {id(rest[int(i * stride)]) for i in range(min(room, len(rest)))}
         shown = [g for g in shown if id(g) in keep]
@@ -238,12 +289,17 @@ def display_steps(steps: Sequence[Step], limit: int) -> tuple[list[Shown], dict[
 
 
 def _mark_label(g: Shown, edge_of: dict[int, int]) -> str:
+    """The label beside a marked line: its step number, then its role (and its call edge, if it has one)."""
     edge = edge_of.get(g.n)
     suffix = f" (edge {edge})" if edge else ""
     return f"{g.n}" if g.role == "FLOW" else f"{g.n} {g.role}{suffix}"
 
 
 def _steps_text(shown: Sequence[Shown], reader: SourceReader, opts: ContextOptions) -> str:
+    """The numbered step list: role, location and the code on that line (one line, clipped).
+
+    The step's own text stands in when the file cannot be read.
+    """
     rows = []
     for g in shown:
         code = reader.line(g.span.path, g.span.line)
@@ -255,6 +311,7 @@ def _steps_text(shown: Sequence[Shown], reader: SourceReader, opts: ContextOptio
 def _code_around_steps(
     shown: Sequence[Shown], scopes: Sequence[Scope], edge_of: dict[int, int], reader: SourceReader, opts: ContextOptions
 ) -> str:
+    """One ``### <file>`` block per file the path visits, each an excerpt around that file's steps."""
     by_file: dict[str, list[Shown]] = {}
     for g in shown:
         by_file.setdefault(g.span.path, []).append(g)
@@ -272,6 +329,12 @@ def _code_around_steps(
 
 
 def _edges_text(site: Site, index_to_n: dict[int, int], reader: SourceReader, opts: ContextOptions) -> str:
+    """The ``Call edges`` section of a stitched path, which gives the model what it needs to check each join.
+
+    For every edge: the two steps it joins, a reminder that only the function name ties them
+    together, and the cheapest evidence for or against the join, which is where else the caller's
+    file mentions the callee's name and the callee's file name (its module).
+    """
     steps = site.steps
     out = ["## Call edges (verify each one)"]
     for i, e in enumerate(site.edges, 1):
@@ -344,6 +407,7 @@ def _rules_section(site: Site, opts: ContextOptions) -> str:
 
 
 def _flagged_section(site: Site, reader: SourceReader, opts: ContextOptions, known: Sequence[Scope]) -> str:
+    """The ``Flagged code`` section of a site without a path: one excerpt around the flagged lines."""
     lines = reader.lines(site.path)
     out = ["## Flagged code"]
     if lines is None:
@@ -356,7 +420,9 @@ def _flagged_section(site: Site, reader: SourceReader, opts: ContextOptions, kno
 
 
 def _path_sections(site: Site, reader: SourceReader, opts: ContextOptions, known: Sequence[Scope]) -> list[str]:
+    """The ``Path`` and ``Code around every step`` sections, plus ``Call edges`` for a stitched path."""
     shown, index_to_n = display_steps(site.steps, opts.max_steps)
+    # Which displayed steps belong to which call edge, so their marked lines can say "(edge N)".
     edge_of: dict[int, int] = {}
     for i, e in enumerate(site.edges, 1):
         edge_of[index_to_n.get(e.call_index, -1)] = i
@@ -382,8 +448,14 @@ def _path_sections(site: Site, reader: SourceReader, opts: ContextOptions, known
 def build_prompt(
     site: Site, reader: SourceReader, opts: ContextOptions = ContextOptions(), known_scopes: Sequence[Scope] = ()
 ) -> str:
-    """`known_scopes` are function and class ranges from every finding in the run, not only this
-    site's: they let excerpts use signatures and stop at the edge of a neighbouring function."""
+    """The user message for one site.
+
+    It opens with a title and the rules that fired, adds the guidance for the site's CWE if there
+    is any, then the path sections (a path site) or one flagged excerpt (a pattern site), and ends
+    with the instruction. `known_scopes` are function and class ranges from every finding in the
+    run, not only this site's: they let excerpts use signatures and stop at the edge of a
+    neighbouring function.
+    """
     if site.kind == "path":
         title = "Stitched taint path" if site.stitched else "Taint path"
         parts = [f"# {title} to triage: sink at {site.path}:{site.line}"]
@@ -400,4 +472,5 @@ def build_prompt(
         parts.append(_flagged_section(site, reader, opts, known_scopes))
 
     parts.append("Assess whether this is a real vulnerability.")
+    # Collapse the runs of blank lines that an empty section would leave behind.
     return re.sub(r"\n{3,}", "\n\n", "\n\n".join(parts)).strip() + "\n"

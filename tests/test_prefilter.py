@@ -1,3 +1,7 @@
+"""Tests for `smartgrep.prefilter`: the test/vendored path heuristic, grouping findings into sites,
+the scope filters, and the order sites are triaged in.
+"""
+
 from __future__ import annotations
 
 import pytest

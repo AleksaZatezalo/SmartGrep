@@ -26,15 +26,18 @@ from .prompts import SYSTEM_PROMPT
 
 @dataclass
 class TriageStats:
+    """What `run_triage` did, for the summary and the reports."""
+
     usage: Usage = field(default_factory=Usage)  # spent by this run
     recorded: Usage = field(default_factory=Usage)  # what the answers cost when generated (cache hits included)
-    propagated: int = 0
-    errors: int = 0
-    reconciled: int = 0
-    aborted: str | None = None
+    propagated: int = 0  # sites rejected without a call because their source was judged harmless
+    errors: int = 0  # sites whose request failed
+    reconciled: int = 0  # answers `reconcile` adjusted to fit the model's own evidence
+    aborted: str | None = None  # why the run stopped early (a fatal API error), if it did
 
 
 def to_assessment(data: dict[str, Any], *, origin: str, model: str | None) -> Assessment:
+    """An `Assessment` from a reply that passed `llm.validate_assessment`; `origin` is ``llm`` or ``cache``."""
     return Assessment(
         verdict=data["verdict"],
         confidence=data["confidence"],
@@ -63,6 +66,9 @@ def reconcile(a: Assessment, site: Site) -> bool:
     * the model answered "no" to any of the three questions on a call edge, or
     * it named a step at which the value is neutralized.
     Missing or "unsure" edge answers cap the confidence at medium.
+
+    Answers for edges the site does not have are discarded. A downgrade, or an edge the model did
+    not answer, is noted at the end of the explanation as ``[SmartGrep: ...]``.
     """
     expected = list(range(1, len(site.edges) + 1))
     a.edges = sorted((e for e in a.edges if e.edge in expected), key=lambda e: e.edge)
@@ -126,7 +132,23 @@ def run_triage(
     system: str = SYSTEM_PROMPT,
     progress: Callable[[int, int, Site], None] | None = None,
 ) -> TriageStats:
+    """Ask the model about every pending site and record the answer on the site, in place.
+
+    Sites are taken in priority order (`Site.sort_key`). `max_sites` keeps the first N and marks
+    the rest ``not_triaged``. With `dry_run` nothing is sent and every pending site is marked
+    ``not_triaged``, so `llm` may be None. Otherwise up to `concurrency` requests run at once, under
+    the `system` prompt, and ``progress(done, total, site)`` is called as each site finishes.
+
+    A site ends up ``triaged``, or ``error`` if its own request failed; that does not affect the
+    others. A `FatalLLMError` (bad key, unknown model) stops the run: the site that hit it and every
+    site that had not started are marked ``not_triaged``, and the cause is in `TriageStats.aborted`.
+
+    Propagation: when the model judges a taint source not attacker-controlled, any other path fed
+    only by that source is rejected without a call. Sites run concurrently, so which later sites that
+    spares depends on the order the answers arrive in; use ``concurrency=1`` for a repeatable run.
+    """
     stats = TriageStats()
+    # Only sites that have a prompt and are still undecided; prefiltered sites are already final.
     pending = sorted((s for s in sites if s.status == "pending" and s.prompt), key=lambda s: s.sort_key())
 
     if max_sites is not None and len(pending) > max_sites:
@@ -142,14 +164,18 @@ def run_triage(
     if llm is None:
         raise ValueError("an LLM client is required unless dry_run is set")
 
-    fp_sources: set[tuple[str, int, int]] = set()
-    lock = threading.Lock()
-    abort = threading.Event()
+    fp_sources: set[tuple[str, int, int]] = set()  # sources the model judged not attacker-controlled
+    lock = threading.Lock()  # guards fp_sources, which every worker thread reads and writes
+    abort = threading.Event()  # set by the first fatal error; later sites then do not start
 
     def work(site: Site) -> tuple[Assessment, Usage, Usage, bool, bool]:
+        """Judge one site, on a worker thread. Returns the assessment, the usage and the recorded usage
+        of the answer, whether it was propagated (no call made), and whether `reconcile` changed it."""
         if abort.is_set():
             raise FatalLLMError("aborted after an earlier fatal error")
         keys = site.source_keys()
+        # A path fed only by a source already judged harmless is rejected without a call. A site with
+        # pattern findings riding along is always asked: the source verdict does not speak for those.
         if keys and not site.has_pattern_findings:
             with lock:
                 known_fp = keys <= fp_sources
@@ -168,6 +194,7 @@ def run_triage(
         resp = llm.assess(system, site.prompt or "")
         assessment = to_assessment(resp.data, origin="cache" if resp.from_cache else "llm", model=resp.model)
         changed = reconcile(assessment, site)
+        # Remember a harmless source so that later paths from it can be rejected without a call.
         if assessment.source_is_false_positive and len(keys) == 1:
             with lock:
                 fp_sources.update(keys)
@@ -181,6 +208,8 @@ def run_triage(
             try:
                 assessment, usage, recorded, propagated, changed = future.result()
             except FatalLLMError as exc:
+                # Keep the first cause: the sites that never started raise a secondary
+                # "aborted after an earlier fatal error", which must not replace it.
                 if stats.aborted is None and "earlier fatal" not in str(exc):
                     stats.aborted = str(exc)
                 abort.set()

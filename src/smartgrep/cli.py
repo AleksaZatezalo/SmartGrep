@@ -33,10 +33,15 @@ class CliError(Exception):
 
 
 def _state_default() -> str:
+    """The default ``--state-dir``: ``$SMARTGREP_STATE_DIR`` if it is set, else ``./.smartgrep``."""
     return os.environ.get("SMARTGREP_STATE_DIR", ".smartgrep")
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """The argument parser for ``scan``, ``eval`` and ``rules sync``.
+
+    Each subcommand stores its handler (``cmd_*``) as ``func``, which `main` calls.
+    """
     p = argparse.ArgumentParser(
         prog="smartgrep",
         description="Scan with opengrep, then have an LLM triage the findings (IRIS-style contextual analysis).",
@@ -64,12 +69,12 @@ def build_parser() -> argparse.ArgumentParser:
     rules.add_argument("--opengrep-bridge-json", type=Path, help="with --opengrep-json: a saved opengrep-bridge.json to stitch from")
 
     llm = scan.add_argument_group("triage")
-    llm.add_argument("--model", default=os.environ.get("SMARTGREP_MODEL", DEFAULT_MODEL))
+    llm.add_argument("--model", default=os.environ.get("SMARTGREP_MODEL", DEFAULT_MODEL), help=f"model to triage with (default: $SMARTGREP_MODEL or {DEFAULT_MODEL})")
     llm.add_argument("--effort", choices=EFFORTS, default=os.environ.get("SMARTGREP_EFFORT", "medium"), help="how much the model thinks (default: medium)")
     llm.add_argument("--max-tokens", type=int, default=8192, help="output limit per call, thinking included (default: 8192)")
     llm.add_argument("--context-lines", type=int, default=ContextOptions.context_lines, help="lines of code shown around each step (default: %(default)s)")
     llm.add_argument("--whole-function-lines", type=int, default=ContextOptions.whole_function_lines, help="show a whole function when it is at most this long, 0 to disable (default: %(default)s)")
-    llm.add_argument("--concurrency", type=int, default=4)
+    llm.add_argument("--concurrency", type=int, default=4, help="model requests in flight at once (default: %(default)s)")
     llm.add_argument("--max-sites", type=int, help="triage at most this many sites, highest priority first")
     llm.add_argument("--no-prefilter", action="store_true", help="also send findings in test, vendored and minified files")
     llm.add_argument("--refresh", action="store_true", help="ignore cached LLM responses (new ones are still stored)")
@@ -101,12 +106,12 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--dry-run", action="store_true", help="scan and score the analyzer alone; call no model")
     run.add_argument("--max-calls", type=int, default=200, help="refuse to start a sweep needing more new model calls than this (default: %(default)s)")
     run.add_argument("--max-tokens", type=int, default=8192, help="output limit per call, thinking included (default: 8192)")
-    run.add_argument("--concurrency", type=int, default=4)
+    run.add_argument("--concurrency", type=int, default=4, help="model requests in flight at once (default: %(default)s)")
     run.add_argument("--refresh", action="store_true", help="ignore cached model answers (new ones are still stored)")
     run.add_argument("--rescan", action="store_true", help="ignore cached opengrep scans")
     run.add_argument("--rules-dir", action="append", type=Path, help="use these rules for every case instead of the case's own or opengrep-rules")
     run.add_argument("--category", action="append", help="keep findings whose rule category matches (default: security)")
-    run.add_argument("--min-severity", choices=["INFO", "WARNING", "ERROR"])
+    run.add_argument("--min-severity", choices=["INFO", "WARNING", "ERROR"], help="drop findings below this severity")
     run.add_argument("--no-prefilter", action="store_true", help="also judge findings in test, vendored and minified files")
     run.add_argument("--no-intrafile", action="store_true", help="disable opengrep's intra-file inter-procedural taint analysis")
     run.add_argument("--opengrep-bin", help="path to the opengrep binary")
@@ -115,12 +120,14 @@ def build_parser() -> argparse.ArgumentParser:
     rules_cmd = sub.add_parser("rules", help="manage the opengrep-rules checkout")
     rsub = rules_cmd.add_subparsers(dest="rules_command", required=True)
     sync = rsub.add_parser("sync", help=f"fetch opengrep-rules at the pinned commit ({RULES_COMMIT[:8]})")
-    sync.add_argument("--state-dir", default=_state_default())
+    sync.add_argument("--state-dir", default=_state_default(), help="where to keep the checkout (default: ./.smartgrep or $SMARTGREP_STATE_DIR)")
     sync.set_defaults(func=cmd_rules_sync)
     return p
 
 
 def _logger(quiet: bool):
+    """A function that prints a progress line to stderr, or does nothing when `quiet`."""
+
     def log(message: str) -> None:
         if not quiet:
             print(message, file=sys.stderr, flush=True)
@@ -129,12 +136,21 @@ def _logger(quiet: bool):
 
 
 def cmd_rules_sync(args: argparse.Namespace) -> int:
+    """``smartgrep rules sync``: fetch opengrep-rules at the pinned commit into the state directory."""
     dest = sync_rules(rules_checkout(Path(args.state_dir).resolve()), log=_logger(False))
     print(f"opengrep-rules @ {checkout_head(dest)} in {dest}")
     return 0
 
 
 def cmd_scan(args: argparse.Namespace) -> int:
+    """``smartgrep scan``: scan a target, triage the findings, and write the reports.
+
+    The five stages are numbered in the progress output: rules, scan, stitching, grouping into
+    sites with their prompts, and triage. ``--opengrep-json`` replaces the first three with a saved
+    scan. Returns the exit status: 0 on success, 1 if triage aborted or any site's request failed
+    (the reports are still written). A missing target, or a missing API key when there are sites to
+    triage, raises `CliError`, which `main` turns into status 2.
+    """
     log = _logger(args.quiet)
     started = time.time()
     target = args.target.resolve()
@@ -207,6 +223,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
     )
     write_prompts([s for s in sites if s.prompt], out / "triage")
 
+    # What findings.json records about the run, under "meta" (see docs/output-formats.md).
     meta = {
         "tool": "smartgrep", "version": __version__,
         "target": str(target), "opengrep": scanned.opengrep, "rules": scanned.rules_meta,
@@ -227,10 +244,19 @@ def cmd_scan(args: argparse.Namespace) -> int:
 
 
 def _stitch_values(choice: str) -> tuple[bool, ...]:
+    """The stitching settings to sweep for ``--stitch on|off|both`` (``both`` runs with and without)."""
     return {"on": (True,), "off": (False,), "both": (True, False)}[choice]
 
 
 def cmd_eval(args: argparse.Namespace) -> int:
+    """``smartgrep eval``: run a benchmark under every configuration of a sweep, or re-render saved results.
+
+    With ``--show`` nothing is scanned or asked: a saved ``results.json`` is rendered again. Otherwise
+    the benchmark is loaded, the repeated options are expanded into configurations (every
+    combination), the cases are scanned once and each configuration is judged on them, and
+    ``results.json`` and ``report.md`` are written. Returns 0, or 1 if some site could not be judged
+    (it then counts as not dismissed). Bad arguments raise `CliError` (status 2).
+    """
     log = _logger(args.quiet)
     if (args.benchmark is None) == (args.show is None):
         raise CliError("give a benchmark to run, or --show RESULTS to print a saved one")
@@ -272,6 +298,8 @@ def cmd_eval(args: argparse.Namespace) -> int:
         raise CliError("ANTHROPIC_API_KEY is not set (use --dry-run to score the analyzer alone)")
 
     def make_llm(config: EvalConfig, salt: str) -> CachedLLM:
+        # Every configuration (and, with --repeats, every repeat's salt) shares one cache directory;
+        # the key tells them apart.
         return CachedLLM(
             AnthropicLLM(config.model, effort=config.effort, max_tokens=config.max_tokens),
             state / "cache" / "llm", enabled=not args.refresh, salt=salt,
@@ -303,6 +331,10 @@ def cmd_eval(args: argparse.Namespace) -> int:
 
 
 def _print_summary(sites, stats, out: Path, dry_run: bool, stitch_info: dict[str, Any]) -> None:
+    """Print the end-of-run summary of a scan: sites per bucket, stitching notes, and tokens used.
+
+    A dry run prints an estimate of the input tokens a real run would send instead.
+    """
     c = counts(sites)
     u = stats.usage
     st = stitched_counts(sites)
@@ -328,6 +360,16 @@ def _print_summary(sites, stats, out: Path, dry_run: bool, stitch_info: dict[str
 
 
 def main(argv: list[str] | None = None) -> int:
+    """The ``smartgrep`` entry point. Returns the process exit status.
+
+    * 0: success.
+    * 1: the run finished but some site's request failed (``scan`` also returns 1 when triage
+      aborted on a fatal API error). The reports are written.
+    * 2: a problem the user can fix: a missing target or key, a bad rules directory or benchmark,
+      opengrep missing or unusable, or (for ``eval``) a fatal API error. The message goes to
+      stderr, without a traceback. (Invalid arguments also exit with 2, from argparse.)
+    * 130: interrupted with Ctrl-C.
+    """
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)

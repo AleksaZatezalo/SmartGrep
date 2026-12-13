@@ -1,3 +1,12 @@
+"""Shared test infrastructure: fixture paths, the skip logic for the pytest markers, builders for
+findings and sites, and a scripted stand-in for the model.
+
+The markers are declared in pyproject.toml and enforced in `pytest_collection_modifyitems`:
+``opengrep`` needs the opengrep binary, ``pack`` needs it and the pinned opengrep-rules checkout
+too, and ``live`` needs ``SMARTGREP_LIVE=1`` and an API key. Everything else runs offline, from the
+saved opengrep scans in ``fixtures/``.
+"""
+
 from __future__ import annotations
 
 import json
@@ -14,12 +23,14 @@ from smartgrep.pipeline import rules_checkout
 from smartgrep.rules import RULES_COMMIT, checkout_head
 
 FIXTURES = Path(__file__).parent / "fixtures"
-PYCMDI = FIXTURES / "pycmdi"
-STITCH = FIXTURES / "stitch"
+PYCMDI = FIXTURES / "pycmdi"  # deliberately vulnerable code: taint flows inside single files
+STITCH = FIXTURES / "stitch"  # deliberately vulnerable code whose flows cross files
+# Real opengrep output for those two, recorded by scripts/regenerate_fixtures.py. The offline
+# tests parse these instead of running opengrep.
 SAVED_SCAN = FIXTURES / "opengrep_pycmdi.json"
 SAVED_STITCH_SCAN = FIXTURES / "opengrep_stitch.json"
-SAVED_STITCH_BRIDGE = FIXTURES / "opengrep_stitch_bridge.json"
-SARIF_SCHEMA = FIXTURES / "sarif-schema-2.1.0.json"
+SAVED_STITCH_BRIDGE = FIXTURES / "opengrep_stitch_bridge.json"  # the bridge scan of STITCH
+SARIF_SCHEMA = FIXTURES / "sarif-schema-2.1.0.json"  # the official schema that results.sarif is validated against
 
 
 def pack_state() -> Path:
@@ -28,6 +39,7 @@ def pack_state() -> Path:
 
 
 def pytest_collection_modifyitems(config, items):
+    """Skip the tests whose marker needs something this machine lacks (see the module docstring)."""
     has_opengrep = shutil.which("opengrep") is not None
     has_pack = checkout_head(rules_checkout(pack_state())) == RULES_COMMIT
     live = os.environ.get("SMARTGREP_LIVE") == "1" and bool(os.environ.get("ANTHROPIC_API_KEY"))
@@ -42,20 +54,24 @@ def pytest_collection_modifyitems(config, items):
 
 @pytest.fixture
 def saved_scan() -> dict:
+    """The saved opengrep output for the ``pycmdi`` fixture, as raw JSON."""
     return json.loads(SAVED_SCAN.read_text())
 
 
 @pytest.fixture
 def stitch_scan() -> dict:
+    """The saved opengrep output for the ``stitch`` fixture, as raw JSON."""
     return json.loads(SAVED_STITCH_SCAN.read_text())
 
 
 @pytest.fixture
 def stitch_bridge() -> dict:
+    """The saved bridge scan for the ``stitch`` fixture, as raw JSON."""
     return json.loads(SAVED_STITCH_BRIDGE.read_text())
 
 
 def step(kind: str, path: str, line: int, text: str = "x") -> Step:
+    """A `Step` of the given kind on one line of `path` (columns 1 to 20)."""
     return Step(kind, Span(path, line, 1, line, 20), text)  # type: ignore[arg-type]
 
 
@@ -85,6 +101,11 @@ def make_finding(
     stitched: bool = False,
     edges=(),
 ) -> Finding:
+    """A `Finding` with test-friendly defaults: a CWE-78 ERROR from a security rule at app.py:10.
+
+    `uid` defaults to ``rule:path:line``, so findings that differ in any of those never collide.
+    `trace`, `scopes` and `edges` accept any sequence.
+    """
     return Finding(
         uid=uid or f"{rule}:{path}:{line}",
         rule_id=rule,
@@ -114,6 +135,10 @@ def make_path_finding(
 def make_stitched_finding(
     caller="views.py", callee="helpers.py", *, src_line=7, call_line=8, entry_line=5, sink_line=6, name="run_ping", **kw
 ) -> Finding:
+    """A stitched finding: source and call in `caller`, entry and sink in `callee`, joined by one `Edge`.
+
+    `src_line`, `call_line`, `entry_line` and `sink_line` place its four steps.
+    """
     trace = (
         step("source", caller, src_line, "request.args.get"),
         step("call", caller, call_line, name),
@@ -128,6 +153,8 @@ def make_stitched_finding(
 
 
 def make_site(*findings: Finding, **kw) -> Site:
+    """A `Site` over `findings`, placed as `prefilter.group_sites` would: at the first finding's file,
+    spanning all of them. Extra keywords (such as ``status``) go to `Site`."""
     first = findings[0]
     sink_path = first.path
     return Site(
@@ -140,6 +167,7 @@ def make_site(*findings: Finding, **kw) -> Site:
     )
 
 
+# A valid model reply: a confident true positive that names no neutralizing step.
 DEFAULT_REPLY = {
     "explanation": "looks exploitable (step 1)",
     "neutralized_at_step": 0,
@@ -152,13 +180,15 @@ DEFAULT_REPLY = {
 
 
 def edge_reply(edge=1, resolves="yes", reachable="yes", preserved="yes", note="ok") -> dict:
+    """One entry of a reply's ``edges`` list; every answer is "yes" unless overridden."""
     return {"edge": edge, "resolves_to_callee": resolves, "call_site_reachable": reachable,
             "taint_preserved": preserved, "note": note}
 
 
 class FakeLLM:
     """Deterministic stand-in for the model. `script` maps a substring of the prompt to a reply
-    (or an exception to raise)."""
+    (or an exception to raise); `default` is the reply when no substring matches. Every request is
+    recorded in `calls` as ``(system, user)``."""
 
     model = "fake-model"
 

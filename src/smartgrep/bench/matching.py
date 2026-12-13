@@ -9,6 +9,7 @@ from .case import Case, Clause, Region
 
 
 def _site_kind_ok(clause: Clause, site: Site) -> bool:
+    """Is the site of the kind the clause is limited to (``any``, ``path``, ``stitched``, ``unstitched``, ``pattern``)?"""
     return {
         "any": True,
         "path": site.kind == "path",
@@ -19,10 +20,12 @@ def _site_kind_ok(clause: Clause, site: Site) -> bool:
 
 
 def _location(site: Site) -> Span:
+    """The lines a site flags, as a span. Used for a site with no path, and so no steps, to look at."""
     return Span(site.path, site.line, 0, site.end_line)
 
 
 def _covers(region: Region, span: Span) -> bool:
+    """Does the region overlap the span (a span is its first to last line)?"""
     return region.covers(span.path, span.line, span.last_line)
 
 
@@ -57,6 +60,8 @@ def clause_matches(clause: Clause, site: Site) -> bool:
 
 @dataclass(frozen=True)
 class Match:
+    """The ids of the labels a site matched: its vulnerabilities and its decoys."""
+
     vulnerabilities: tuple[str, ...] = ()
     decoys: tuple[str, ...] = ()
 
@@ -72,10 +77,12 @@ class Match:
 
     @property
     def ambiguous(self) -> bool:
+        """True if the site matches both a vulnerability and a decoy, which means the labels overlap."""
         return bool(self.vulnerabilities and self.decoys)
 
 
 def label_site(case: Case, site: Site) -> Match:
+    """The vulnerabilities and decoys of `case` that `site` matches (each if any of its clauses does)."""
     vulns = tuple(v.id for v in case.vulnerabilities if any(clause_matches(c, site) for c in v.clauses))
     decoys = tuple(d.id for d in case.decoys if any(clause_matches(c, site) for c in d.clauses))
     return Match(vulns, decoys)

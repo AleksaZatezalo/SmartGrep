@@ -29,7 +29,7 @@ from .matching import label_site
 from .metrics import record_site
 from .results import CaseRun, EvalConfig, EvalResults, Run
 
-SCAN_CACHE_VERSION = "1"
+SCAN_CACHE_VERSION = "1"  # part of every scan's cache key: bump it when what a cached scan holds changes
 Log = Callable[[str], None]
 
 
@@ -42,6 +42,7 @@ class Plan:
     cached_calls: int = 0
 
     def add(self, prompt: str, cached: bool) -> None:
+        """Count one prompt, as an answer that is already cached or as a new call (and estimate its tokens)."""
         if cached:
             self.cached_calls += 1
         else:
@@ -53,7 +54,11 @@ class Plan:
 
 
 def case_digest(case: Case, rules: RuleSet, settings: ScanSettings, opengrep: str) -> str:
-    """Identifies everything a case's scan depends on: code, labels, rules, scan settings, engine."""
+    """Identifies everything a case's scan depends on: code, labels, rules, scan settings, engine.
+
+    The labels (the case file) are hashed by content. The code is identified by file names, sizes and
+    modification times, which is fast, but means that touching a file makes the case scan again.
+    """
     h = hashlib.sha1()
     h.update(f"{SCAN_CACHE_VERSION}|{opengrep}|{rules.key}|{json.dumps(rules.meta.get('dirs'))}".encode())
     h.update(json.dumps([settings.taint_intrafile, settings.excludes, settings.includes,
@@ -69,6 +74,7 @@ def case_digest(case: Case, rules: RuleSet, settings: ScanSettings, opengrep: st
 
 
 def _atomic_write(path: Path, text: str) -> None:
+    """Write `text` to `path` through a temporary file and a rename, so a reader never sees half a file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -77,6 +83,12 @@ def _atomic_write(path: Path, text: str) -> None:
 
 
 def save_scan(entry: Path, scanned: Scanned, *, stitch_attempted: bool) -> None:
+    """Store a scan in the cache directory `entry` as three JSON files.
+
+    ``scan.json`` is the raw opengrep output, ``bridge.json`` the raw bridge scan (``null`` if there was
+    none) and ``meta.json`` the rest. `stitch_attempted` says whether stitching was asked for, which
+    decides whether the entry can serve a later run that wants it.
+    """
     _atomic_write(entry / "scan.json", json.dumps(scanned.raw))
     _atomic_write(entry / "bridge.json", json.dumps(scanned.bridge))
     _atomic_write(
@@ -87,6 +99,7 @@ def save_scan(entry: Path, scanned: Scanned, *, stitch_attempted: bool) -> None:
 
 
 def load_scan(entry: Path) -> tuple[Scanned, bool] | None:
+    """The scan stored in `entry` and whether stitching was attempted for it, or None if it is missing or unreadable."""
     try:
         meta = json.loads((entry / "meta.json").read_text(encoding="utf-8"))
         return (
@@ -137,6 +150,10 @@ def make_scanner(
     """A function that scans a case (opengrep, plus the bridge scan if wanted), cached under `state`."""
 
     def scanner(case: Case, need_stitch: bool) -> Scanned:
+        """The case's scan, from the cache if its digest matches, otherwise scanned now and stored.
+
+        With `refresh` the cache is ignored (but still written). Errors say which case failed.
+        """
         try:
             rules_dirs = list(rules_override) if rules_override else (list(case.rules) or None)
             rules = resolve_rules(rules_dirs=rules_dirs, langs=None, target=case.root, state=state, log=log)
@@ -144,6 +161,7 @@ def make_scanner(
             entry = state / "eval-cache" / f"{case.id}-{case_digest(case, rules, settings, opengrep_version(binary or 'opengrep'))}"
             if not refresh:
                 hit = load_scan(entry)
+                # A scan made without stitching cannot serve a run that needs stitching.
                 if hit and (hit[1] or not need_stitch):
                     log(f"  {case.id}: scan cached")
                     return hit[0]
@@ -179,23 +197,30 @@ def run_benchmark(
     model client for a configuration; the salt is "" for a single run and ``rep<N>`` when repeating,
     so repeats sample the model afresh instead of replaying the cache. With `dry_run` nothing is sent
     to a model and the analyzer baseline is still computed.
+
+    Before any model call, the number of new calls the sweep needs is counted (answers already in
+    the cache are free); with `max_calls` set, a sweep that needs more raises `PipelineError`.
     """
     if not configs:
         raise PipelineError("no configurations to evaluate")
     if not dry_run and llm_factory is None:
         raise PipelineError("an LLM factory is required unless dry_run is set")
     started = time.time()
+    # One scan per case serves every configuration. Scan with stitching if any of them wants it:
+    # a configuration that does not ignores the bridge scan when it assembles its findings.
     need_stitch = any(c.stitch for c in configs)
     log(f"scanning {len(benchmark.cases)} case(s)")
     scanned = {case.id: scanner(case, need_stitch) for case in benchmark.cases}
 
     def build(config: EvalConfig, case: Case):
+        """The sites, stitching counters and dropped-finding counts of one case under one configuration."""
         s = case_settings(base, case, stitch=config.stitch)
         findings, info = assemble_findings(scanned[case.id], s, target=case.root)
         sites, dropped = make_sites(findings, case.root, s, config.context())
         return sites, info, dropped
 
     def salt_for(rep: int) -> str:
+        """A single run uses no salt; with repeats each gets its own, so it asks the model afresh."""
         return "" if repeats == 1 else f"rep{rep}"
 
     # Plan before spending anything. What the model sees depends only on the stitching and context
@@ -221,6 +246,7 @@ def run_benchmark(
     log(f"{len(configs)} configuration(s) x {repeats} repeat(s): up to {plan.new_calls} new LLM call(s) "
         f"(about {plan.new_tokens:,} input tokens), {plan.cached_calls} already cached")
 
+    # Judge every case under every configuration and repeat, in order.
     runs: list[Run] = []
     for ci, config in enumerate(configs, 1):
         for rep in range(repeats):

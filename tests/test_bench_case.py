@@ -1,3 +1,7 @@
+"""Tests for `smartgrep.bench.case` and `smartgrep.bench.matching`: reading regions, clauses and
+labels, matching sites against them, and loading cases and benchmarks.
+"""
+
 from __future__ import annotations
 
 import json
@@ -73,6 +77,7 @@ def test_a_pattern_site_has_no_source_to_match():
 
 
 def path_site(**kw):
+    """A path site from a.py:5 to a.py:9, passing through a.py:7."""
     return make_site(make_path_finding(src=("a.py", 5), sink=("a.py", 9), middle=[("var", "a.py", 7)], **kw))
 
 
@@ -140,6 +145,7 @@ def test_a_pattern_site_is_matched_by_the_location_it_flags():
 
 
 def case_with(tmp_path: Path, vulns, decoys=(), **extra) -> Path:
+    """Write a ``case.json`` and a 20-line ``a.py`` under `tmp_path`; returns the case file."""
     code = tmp_path / "code"
     code.mkdir(exist_ok=True)
     (code / "a.py").write_text("\n".join(f"line {i}" for i in range(1, 21)) + "\n")
@@ -149,6 +155,7 @@ def case_with(tmp_path: Path, vulns, decoys=(), **extra) -> Path:
 
 
 def vuln(id="v", **match):
+    """A vulnerability label with one clause (by default a sink at a.py:9)."""
     return {"id": id, "match": [match or {"sink": "a.py:9"}]}
 
 
@@ -237,6 +244,7 @@ def test_checking_labels_against_the_files_can_be_turned_off(tmp_path):
 
 
 def benchmark_of(tmp_path: Path, *ids: str) -> Path:
+    """Write a ``benchmark.json`` and one case per id under `tmp_path`; returns the benchmark file."""
     cases = []
     for cid in ids:
         d = tmp_path / cid

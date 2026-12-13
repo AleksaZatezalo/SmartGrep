@@ -29,7 +29,9 @@ from typing import Any, Mapping, Sequence
 
 from ..scanner import normalize_cwe
 
+# The kinds of site a clause can be limited to (its ``site`` key).
 SITE_KINDS = ("any", "path", "stitched", "unstitched", "pattern")
+# "path", "path:LINE" or "path:FIRST-LAST"; the path is matched lazily so the colon is not swallowed.
 _REGION_RE = re.compile(r"^(?P<path>.+?)(?::(?P<first>\d+)(?:-(?P<last>\d+))?)?$")
 
 
@@ -39,6 +41,8 @@ class BenchmarkError(ValueError):
 
 @dataclass(frozen=True)
 class Region:
+    """Lines of one file: the whole file (`first` and `last` are None) or the inclusive range between them."""
+
     path: str
     first: int | None = None  # None: the whole file
     last: int | None = None
@@ -59,33 +63,40 @@ class Region:
 
 @dataclass(frozen=True)
 class Clause:
-    site: str = "any"
+    """One way to describe a site. It matches when every part that is given holds (see the module docstring)."""
+
+    site: str = "any"  # one of SITE_KINDS
     source: Region | None = None
     sink: Region | None = None
     through: Region | None = None
 
     def describe(self) -> str:
+        """The clause as text for messages, e.g. ``[stitched] source=a.py:1-3 sink=b.py:5``."""
         parts = [f"{k}={getattr(self, k)}" for k in ("source", "sink", "through") if getattr(self, k)]
         return (f"[{self.site}] " if self.site != "any" else "") + " ".join(parts)
 
 
 @dataclass(frozen=True)
 class Label:
-    id: str
+    """A vulnerability or a decoy. A site belongs to it if any one of its clauses matches."""
+
+    id: str  # unique within the case; it is what the reports and the metrics refer to
     clauses: tuple[Clause, ...]
     cwe: str | None = None
-    description: str = ""
+    description: str = ""  # a note for people (``description`` or ``why`` in the file); the model never sees it
 
 
 @dataclass(frozen=True)
 class Case:
+    """A directory of code with its ground truth, as loaded from a ``case.json``."""
+
     id: str
-    root: Path
+    root: Path  # the directory that is scanned (the file's ``root``, resolved)
     vulnerabilities: tuple[Label, ...]
     decoys: tuple[Label, ...] = ()
     rules: tuple[Path, ...] = ()  # custom rules for this case; empty means the run's default
-    excludes: tuple[str, ...] = ()
-    includes: tuple[str, ...] = ()
+    excludes: tuple[str, ...] = ()  # patterns for opengrep's --exclude
+    includes: tuple[str, ...] = ()  # patterns for opengrep's --include
     scope_cwes: tuple[str, ...] = ()  # only findings for these weaknesses count; empty means all
     description: str = ""
     language: str | None = None
@@ -94,12 +105,15 @@ class Case:
 
 @dataclass(frozen=True)
 class Benchmark:
+    """A named list of cases."""
+
     name: str
     cases: tuple[Case, ...]
     description: str = ""
-    source: Path | None = None
+    source: Path | None = None  # the benchmark.json (or lone case.json) it came from
 
     def select(self, ids: Sequence[str]) -> "Benchmark":
+        """This benchmark restricted to the cases named in `ids`; an unknown id raises `BenchmarkError`."""
         known = {c.id for c in self.cases}
         missing = [i for i in ids if i not in known]
         if missing:
@@ -111,6 +125,11 @@ class Benchmark:
 
 
 def _keys(obj: Any, allowed: set[str], required: set[str], where: str) -> Mapping[str, Any]:
+    """`obj` if it is an object that has every key of `required` and none outside `allowed`.
+
+    Anything else raises `BenchmarkError` naming `where`, so a typo in a key is an error, not
+    silently ignored.
+    """
     if not isinstance(obj, dict):
         raise BenchmarkError(f"{where}: expected an object, got {type(obj).__name__}")
     unknown = sorted(set(obj) - allowed)
@@ -123,11 +142,16 @@ def _keys(obj: Any, allowed: set[str], required: set[str], where: str) -> Mappin
 
 
 def _norm_path(path: str) -> str:
+    """Forward slashes and no leading ``./``, as `scanner.normalize_path` does for reported paths."""
     p = Path(path).as_posix()
     return p[2:] if p.startswith("./") else p
 
 
 def parse_region(value: Any, where: str) -> Region:
+    """A `Region` from a string (``path``, ``path:LINE``, ``path:FIRST-LAST``) or ``{"path", "lines"}``.
+
+    Raises `BenchmarkError` for anything else, and for a range that is empty or starts before line 1.
+    """
     if isinstance(value, str):
         m = _REGION_RE.match(value.strip())
         if not m:
@@ -149,6 +173,7 @@ def parse_region(value: Any, where: str) -> Region:
 
 
 def parse_clause(obj: Any, where: str) -> Clause:
+    """A `Clause` from its JSON object. It needs at least one of ``source``, ``sink`` and ``through``."""
     obj = _keys(obj, {"site", "source", "sink", "through"}, set(), where)
     site = obj.get("site", "any")
     if site not in SITE_KINDS:
@@ -162,6 +187,8 @@ def parse_clause(obj: Any, where: str) -> Clause:
 
 
 def _parse_labels(items: Any, kind: str, where: str, *, why_key: str) -> tuple[Label, ...]:
+    """The labels of one list (``vulnerabilities`` or ``decoys``). `why_key` is the name of the note
+    field: ``description`` for vulnerabilities, ``why`` for decoys. Ids must be unique in the list."""
     if not isinstance(items, list):
         raise BenchmarkError(f"{where}: {kind} must be a list")
     out: list[Label] = []
@@ -185,6 +212,7 @@ def _parse_labels(items: Any, kind: str, where: str, *, why_key: str) -> tuple[L
 
 
 def _regions(case: Case):
+    """Every region in the case's labels, as ``(label, clause key, region)``."""
     for label in (*case.vulnerabilities, *case.decoys):
         for clause in label.clauses:
             for key in ("source", "sink", "through"):
@@ -210,6 +238,13 @@ def check_against_files(case: Case) -> list[str]:
 
 
 def load_case(path: Path, *, check_files: bool = True) -> Case:
+    """Load and validate one ``case.json``. Paths inside it are relative to the file.
+
+    A case needs an ``id``, a ``root`` directory and at least one vulnerability (IRIS's recall is
+    per vulnerable project). An id may not be both a vulnerability and a decoy. With `check_files`
+    every labelled region is also checked against the code (a missing file, or a range past the end
+    of one, is an error). Raises `BenchmarkError` for any problem.
+    """
     path = path.resolve()
     try:
         data = json.loads(path.read_text(encoding="utf-8"))

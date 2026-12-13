@@ -1,3 +1,7 @@
+"""Tests for `smartgrep.report`: bucketing, findings.json, the markdown report, and SARIF (validated
+against the official schema).
+"""
+
 from __future__ import annotations
 
 import json
@@ -12,6 +16,7 @@ from conftest import SARIF_SCHEMA, make_finding, make_path_finding, make_site, m
 
 
 def triaged(site, verdict, *, confidence="high", why="because of line 3", step=0, edges=(), origin="llm"):
+    """Mark `site` as triaged with an `Assessment` built from the arguments; returns the site."""
     site.status = "triaged"
     site.assessment = Assessment(verdict, confidence, why, neutralized_at_step=step, edges=list(edges), origin=origin, model="m")
     return site
@@ -19,6 +24,9 @@ def triaged(site, verdict, *, confidence="high", why="because of line 3", step=0
 
 @pytest.fixture
 def sites():
+    """One site of every kind a report must handle: a likely-real and a dismissed stitched path, a
+    dismissed plain path (propagated), one that needs review, and one each that was skipped by the
+    prefilter, failed, and was not triaged."""
     real_stitched = triaged(
         make_site(make_stitched_finding(rule="stitched:python.flask.os-system")), "true_positive", why="host reaches the shell (step 1 to 4)",
         edges=[EdgeAssessment(1, "yes", "yes", "yes", "import helpers resolves it")],
@@ -39,6 +47,7 @@ def sites():
     return [real_stitched, dismissed_stitched, dismissed_plain, review, skipped, broken, todo]
 
 
+# The run metadata that `build_json` and `render_markdown` read.
 META = {"target": "/work/app", "model": "claude-x", "effort": "medium", "opengrep": "1.26.0",
         "rules": {"description": "opengrep-rules @ f1d2b562 (python)"}, "usage": {"calls": 4, "cache_hits": 1, "input_tokens": 900, "output_tokens": 80}, "propagated": 1}
 
